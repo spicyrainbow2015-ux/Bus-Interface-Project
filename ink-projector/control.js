@@ -3212,6 +3212,7 @@ function findStampStar(fd) {
     return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
   };
   const minN = Math.max(4, Math.round(n * 0.00002)), maxN = Math.round(n * 0.003);
+  const paperW = corners ? Math.hypot((corners[1][0] - corners[0][0]) * gw, (corners[1][1] - corners[0][1]) * gh) : 0;
   let best = null, id = 0;
   const stack = [];
   for (let gy = gy0; gy <= gy1; gy++) {
@@ -3219,9 +3220,11 @@ function findStampStar(fd) {
       const i0 = gy * gw + gx;
       if (!m[i0] || lab[i0]) continue;
       lab[i0] = ++id; stack.push(i0);
-      let cnt = 0, sx = 0, sy = 0, x0 = gx, x1 = gx, y0 = gy, y1 = gy;
+      let cnt = 0, sx = 0, sy = 0, x0 = gx, x1 = gx, y0 = gy, y1 = gy, lean = 0, bright = 0;
       while (stack.length) {
         const k = stack.pop(), x = k % gw, y = (k / gw) | 0;
+        const j = pix(x, y), r = d[j], g = d[j + 1], b = d[j + 2], mn = Math.min(g, b);
+        lean += (g - b) / Math.max(1, r - mn); bright += r;
         cnt++; sx += x; sy += y;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
         if (x > 0 && m[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack.push(k - 1); }
@@ -3231,7 +3234,14 @@ function findStampStar(fd) {
       }
       if (cnt < minN || cnt > maxN) continue;
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
-      if (bw > bh * 2.2 || bh > bw * 2.2 || cnt < bw * bh * 0.3) continue;
+      // The star's own look (measured on the stamp): a cool pink with no orange in it (skin and nails lean
+      // orange), bright (the red stickers are darker), roughly as wide as tall, and star-shaped: it fills
+      // only part of its bounding box (a fingertip or nail fills more)
+      if (lean / cnt > 0.19 || bright / cnt < 178) continue;
+      const fill = cnt / (bw * bh);
+      if (bw > bh * 1.7 || bh > bw * 1.7 || fill < 0.48 || fill > 0.8) continue;
+      // About the right size for the paper: a few percent of its width
+      if (paperW && (Math.max(bw, bh) < paperW * 0.012 || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
       const cx = sx / cnt, cy = sy / cnt, rr = Math.max(bw, bh) * 1.1 + 2;
       let tot = 0, wh = 0;
@@ -3241,7 +3251,7 @@ function findStampStar(fd) {
         tot++; wh += isWhite(X, Y);
       }
       const ring = tot ? wh / tot : 0;
-      if (ring < 0.6) continue;
+      if (ring < 0.55) continue;
       if (!best || ring > best.ring) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st };
     }
   }
@@ -3322,7 +3332,12 @@ function stampTick(now, inkCount) {
     stamp.autoAt = now;
     placeBoxesForMe();
   }
-  const star = findStampStar(frameData);
+  // The star has to show up in two frames running, near the same spot, before it counts (a one-frame
+  // look-alike is ignored)
+  const raw = findStampStar(frameData);
+  const prevRaw = stamp.raw;
+  stamp.raw = raw;
+  const star = raw && prevRaw && Math.hypot(raw.x - prevRaw.x, raw.y - prevRaw.y) < Math.max(20, raw.r * 3) ? raw : null;
   const at = star ? camToSheet(star) : null;
   const onSheet = at && at.u > -0.05 && at.u < 1.05 && at.v > -0.05 && at.v < 1.05;
   stamp.seen = onSheet ? star : null;
