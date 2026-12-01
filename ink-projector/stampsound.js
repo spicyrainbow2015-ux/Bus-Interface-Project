@@ -1,20 +1,20 @@
-// Stamp sounds, like printmaking, made live with Web Audio (no sound files).
-//
-//  sketch — while the stamp is held on a square: a pencil scribbling back and forth on paper. Short
-//           strokes of paper-grain noise, each a little different in length, pitch and loudness, with
-//           the tip catching on the paper's tooth.
-//  peel   — when the stamp leaves the page: the tacky sound of a print being peeled off the block. A
-//           crackling tear that quickens and rises in pitch, then lets go with a soft papery flap.
+// Stamp sounds, made live with Web Audio (no sound files), like printmaking:
+//   loading — while the stamp is held on a square: one pencil drawing continuously in loops, never lifting.
+//             The paper grain runs without a break, and the hand's movement makes its pitch and loudness
+//             sway (at two slightly different speeds, so it never repeats like a machine).
+//   lifting — when the stamp leaves the page: the print peeling off the block. A tacky crackle that
+//             quickens and rises as the paper comes away, then a soft papery flap.
 
 const LOUDNESS = 1.8;
+const HOLD = 1.0; // seconds the stamp is held before it counts (loading sounds build over it)
 
 function makeBuffers(ctx) {
-  const sr = ctx.sampleRate, n = Math.round(sr * 2);
+  const sr = ctx.sampleRate, n = Math.round(sr * 3);
   // Paper grain: white noise leaning a little low, with a fibrous flicker
   const grain = ctx.createBuffer(1, n, sr), g = grain.getChannelData(0);
   let lp = 0, env = 0.7, target = 0.7, peak = 0;
   for (let i = 0; i < n; i++) {
-    if (i % Math.round(sr / 120) === 0) target = 0.4 + Math.random() * 0.6;
+    if (i % Math.round(sr / 120) === 0) target = 0.55 + Math.random() * 0.45;
     env += (target - env) * 0.005;
     const w = Math.random() * 2 - 1;
     lp += (w - lp) * 0.15;
@@ -35,7 +35,7 @@ function makeBuffers(ctx) {
 
 export function createStampSound() {
   let ctx = null, master = null, bufs = null, vol = 0.7;
-  let sketch = null; // the scribbling playing now
+  let loading = null; // the loading sound playing now: { out, nodes, timer }
 
   function ensure() {
     if (!ctx) {
@@ -53,42 +53,79 @@ export function createStampSound() {
     return true;
   }
 
-  // One pencil stroke: a burst of grain through a moving band, with the tip catching now and then
-  function stroke(t, len, out) {
+  // ---------- building blocks ----------
+  const rnd = (a, b) => a + Math.random() * (b - a);
+  const envelope = (param, t, peak, attack, decay) => {
+    param.setValueAtTime(0.0001, t);
+    param.exponentialRampToValueAtTime(Math.max(0.0002, peak), t + attack);
+    param.exponentialRampToValueAtTime(0.0001, t + attack + decay);
+  };
+  // A one-off burst of noise through a filter
+  function noise(t, dur, out, { buf = 'grain', type = 'bandpass', f = 2000, f2 = null, q = 1, peak = 0.5, attack = 0.01, rate = 1, rate2 = null } = {}) {
     const src = ctx.createBufferSource();
-    src.buffer = bufs.grain;
-    src.playbackRate.value = 0.9 + Math.random() * 0.35;
-    const bp = ctx.createBiquadFilter();
-    bp.type = 'bandpass'; bp.Q.value = 1.1;
-    const f0 = 2600 + Math.random() * 1400;
-    // the pencil speeds up mid-stroke and slows at the turn: the pitch follows
-    bp.frequency.setValueAtTime(f0 * 0.8, t);
-    bp.frequency.linearRampToValueAtTime(f0 * 1.15, t + len * 0.5);
-    bp.frequency.linearRampToValueAtTime(f0 * 0.85, t + len);
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 600;
+    src.buffer = bufs[buf];
+    src.playbackRate.setValueAtTime(rate, t);
+    if (rate2) src.playbackRate.exponentialRampToValueAtTime(rate2, t + dur);
+    const fl = ctx.createBiquadFilter();
+    fl.type = type; fl.Q.value = q;
+    fl.frequency.setValueAtTime(f, t);
+    if (f2) fl.frequency.exponentialRampToValueAtTime(f2, t + dur);
     const g = ctx.createGain();
-    const peak = 0.6 + Math.random() * 0.45;
-    g.gain.setValueAtTime(0.0001, t);
-    g.gain.exponentialRampToValueAtTime(peak, t + len * 0.25);
-    g.gain.exponentialRampToValueAtTime(peak * 0.6, t + len * 0.75);
-    g.gain.exponentialRampToValueAtTime(0.0001, t + len);
-    src.connect(bp).connect(hp).connect(g).connect(out);
-    src.start(t, Math.random() * (bufs.grain.duration - len - 0.05));
-    src.stop(t + len + 0.02);
-    // the tip catching on the paper's tooth
-    if (Math.random() < 0.7) {
-      const tk = ctx.createBufferSource();
-      tk.buffer = bufs.tack;
-      const tg = ctx.createGain();
-      tg.gain.setValueAtTime(0.0001, t);
-      tg.gain.exponentialRampToValueAtTime(0.18, t + len * 0.3);
-      tg.gain.exponentialRampToValueAtTime(0.0001, t + len);
-      const th = ctx.createBiquadFilter(); th.type = 'highpass'; th.frequency.value = 2500;
-      tk.connect(th).connect(tg).connect(out);
-      tk.start(t, Math.random() * (bufs.tack.duration - len - 0.05));
-      tk.stop(t + len + 0.02);
-    }
+    envelope(g.gain, t, peak, attack, Math.max(0.01, dur - attack));
+    src.connect(fl).connect(g).connect(out);
+    src.start(t, Math.random() * Math.max(0, bufs[buf].duration - dur - 0.1));
+    src.stop(t + dur + 0.05);
   }
+  // Pieces of a continuous sound (they run until the loading sound stops)
+  function loopNoise(buf, rate = 1) {
+    const s = ctx.createBufferSource();
+    s.buffer = bufs[buf]; s.loop = true; s.playbackRate.value = rate;
+    s.start(ctx.currentTime, Math.random() * bufs[buf].duration);
+    return s;
+  }
+  function filter(type, f, q = 1) { const b = ctx.createBiquadFilter(); b.type = type; b.frequency.value = f; b.Q.value = q; return b; }
+  function gain(v) { const g = ctx.createGain(); g.gain.value = v; return g; }
+  function osc(type, f) { const o = ctx.createOscillator(); o.type = type; o.frequency.value = f; o.start(); return o; }
+  // A slow wobble added onto a setting (hand movement, roller texture…)
+  function wobble(param, rate, depth, nodes) {
+    const o = osc('sine', rate), g = gain(depth);
+    o.connect(g).connect(param);
+    nodes.push(o);
+    return o;
+  }
+
+  // ---------- the styles ----------
+  // load(t, out, nodes): start the continuous loading sound (push every source into nodes so it can stop)
+  // lift(t, out): the one sound when the stamp leaves the page
+  const STYLES = {
+    pencil: {
+      load(t, out, nodes) {
+        // One pencil, drawing without lifting: the grain runs continuously, and the hand's loops make the
+        // pitch and loudness sway (two slightly different speeds, so it never repeats like a machine)
+        const src = loopNoise('grain', 1);
+        const bp = filter('bandpass', 2900, 0.9), hp = filter('highpass', 500), g = gain(0.75);
+        src.connect(bp).connect(hp).connect(g).connect(out);
+        wobble(bp.frequency, 2.1, 650, nodes); wobble(bp.frequency, 3.4, 300, nodes);
+        wobble(g.gain, 2.1, 0.22, nodes); wobble(g.gain, 0.9, 0.1, nodes);
+        // the graphite's fine scratch on the paper's tooth
+        const tk = loopNoise('tack', 0.9), th = filter('highpass', 3000), tg = gain(0.12);
+        tk.connect(th).connect(tg).connect(out);
+        nodes.push(src, tk);
+      },
+      lift(t, out) { peel(t, out); },
+    },
+
+  };
+
+  // The print peeling off the block: a tacky crackle quickening and rising, then a soft papery flap
+  function peel(t, out) {
+    const dur = rnd(0.55, 0.7);
+    noise(t, dur, out, { buf: 'tack', f: 900, f2: 4200, q: 0.8, peak: 2, attack: dur * 0.35, rate: 0.6, rate2: 1.8 });
+    noise(t, dur, out, { type: 'lowpass', f: 1200, f2: 5000, peak: 0.4, attack: dur * 0.5 });
+    noise(t + dur, 0.12, out, { type: 'lowpass', f: 700, peak: 1.4, attack: 0.012 });
+  }
+
+  const ST = () => STYLES.pencil;
 
   return {
     // Browsers only allow sound after a click or key press on the page: call this from one
@@ -99,88 +136,49 @@ export function createStampSound() {
       if (master) master.gain.setTargetAtTime(vol * LOUDNESS, ctx.currentTime, 0.05);
     },
 
-    // Scribbling, until stopSketch (or a few seconds, as a safety)
+    // The loading sound: starts now, runs until stopSketch (or a few seconds, as a safety)
     startSketch() {
-      if (vol <= 0 || !ensure() || sketch) return;
+      if (vol <= 0 || !ensure() || loading) return;
+      const t = ctx.currentTime;
       const out = ctx.createGain();
-      out.gain.value = 1;
-      const pan = ctx.createStereoPanner ? ctx.createStereoPanner() : ctx.createGain();
-      out.connect(pan).connect(master);
-      sketch = { out, until: ctx.currentTime + 4, timer: 0, next: ctx.currentTime + 0.02, pan };
-      const plan = () => {
-        if (!sketch) return;
-        // keep about a quarter second of strokes scheduled ahead
-        while (sketch.next < ctx.currentTime + 0.25 && sketch.next < sketch.until) {
-          const len = 0.07 + Math.random() * 0.09;
-          stroke(sketch.next, len, out);
-          if (pan.pan) pan.pan.setValueAtTime((Math.random() * 2 - 1) * 0.25, sketch.next);
-          sketch.next += len * (0.85 + Math.random() * 0.25);
-        }
-        if (ctx.currentTime < sketch.until) sketch.timer = setTimeout(plan, 80);
-      };
-      plan();
+      out.gain.setValueAtTime(0.0001, t);
+      out.gain.exponentialRampToValueAtTime(1, t + 0.06); // fade in, no click
+      out.connect(master);
+      const nodes = [];
+      ST().load(t, out, nodes);
+      loading = { out, nodes };
+      loading.timer = setTimeout(() => this.stopSketch(), 4000);
     },
 
     stopSketch() {
-      if (!sketch || !ctx) return;
-      const t = ctx.currentTime;
-      clearTimeout(sketch.timer);
-      sketch.out.gain.setTargetAtTime(0, t, 0.04);
-      const out = sketch.out;
-      setTimeout(() => { try { out.disconnect(); } catch {} }, 600);
-      sketch = null;
+      if (!loading || !ctx) return;
+      const t = ctx.currentTime, { out, nodes, timer } = loading;
+      clearTimeout(timer);
+      out.gain.cancelScheduledValues(t);
+      out.gain.setValueAtTime(out.gain.value, t);
+      out.gain.setTargetAtTime(0, t, 0.035); // fade out, no click
+      for (const n of nodes) { try { n.stop(t + 0.3); } catch {} }
+      setTimeout(() => { try { out.disconnect(); } catch {} }, 500);
+      loading = null;
     },
 
-    // The print peeling off the block
+    // The lifting sound
     peel() {
       if (vol <= 0 || !ensure()) return;
-      const t = ctx.currentTime, dur = 0.55 + Math.random() * 0.15;
       const out = ctx.createGain();
       out.connect(master);
-      // Tacky crackle: quickening and rising as it comes away
-      const tk = ctx.createBufferSource();
-      tk.buffer = bufs.tack;
-      tk.playbackRate.setValueAtTime(0.6, t);
-      tk.playbackRate.exponentialRampToValueAtTime(1.8, t + dur);
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass'; bp.Q.value = 0.8;
-      bp.frequency.setValueAtTime(900, t);
-      bp.frequency.exponentialRampToValueAtTime(4200, t + dur);
-      const tg = ctx.createGain();
-      tg.gain.setValueAtTime(0.0001, t);
-      tg.gain.exponentialRampToValueAtTime(1.1, t + dur * 0.35);
-      tg.gain.exponentialRampToValueAtTime(0.7, t + dur * 0.8);
-      tg.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
-      tk.connect(bp).connect(tg).connect(out);
-      tk.start(t, Math.random() * (bufs.tack.duration - dur - 0.1));
-      tk.stop(t + dur + 0.1);
-      // A soft sticky hiss underneath
-      const gr = ctx.createBufferSource();
-      gr.buffer = bufs.grain;
-      const lp = ctx.createBiquadFilter();
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1200, t);
-      lp.frequency.exponentialRampToValueAtTime(5000, t + dur);
-      const gg = ctx.createGain();
-      gg.gain.setValueAtTime(0.0001, t);
-      gg.gain.exponentialRampToValueAtTime(0.22, t + dur * 0.5);
-      gg.gain.exponentialRampToValueAtTime(0.0001, t + dur + 0.05);
-      gr.connect(lp).connect(gg).connect(out);
-      gr.start(t, Math.random() * (bufs.grain.duration - dur - 0.1));
-      gr.stop(t + dur + 0.1);
-      // Letting go: a soft papery flap
-      const fl = ctx.createBufferSource();
-      fl.buffer = bufs.grain;
-      const fb = ctx.createBiquadFilter(); fb.type = 'lowpass'; fb.frequency.value = 700;
-      const fg = ctx.createGain();
-      const t2 = t + dur;
-      fg.gain.setValueAtTime(0.0001, t2);
-      fg.gain.exponentialRampToValueAtTime(0.9, t2 + 0.012);
-      fg.gain.exponentialRampToValueAtTime(0.0001, t2 + 0.12);
-      fl.connect(fb).connect(fg).connect(out);
-      fl.start(t2, Math.random() * (bufs.grain.duration - 0.2));
-      fl.stop(t2 + 0.15);
-      setTimeout(() => { try { out.disconnect(); } catch {} }, (dur + 0.5) * 1000);
+      ST().lift(ctx.currentTime + 0.01, out);
+      setTimeout(() => { try { out.disconnect(); } catch {} }, 1500);
+    },
+
+    // Hear the sounds without the stamp: loading for a second, then lifting
+    preview() {
+      if (!ensure()) return;
+      this.stopSketch();
+      this.startSketch();
+      clearTimeout(this._p1); clearTimeout(this._p2);
+      this._p1 = setTimeout(() => this.stopSketch(), HOLD * 1000);
+      this._p2 = setTimeout(() => this.peel(), HOLD * 1000 + 450);
     },
   };
 }

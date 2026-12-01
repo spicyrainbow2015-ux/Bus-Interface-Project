@@ -3,7 +3,7 @@ import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
-import { createStampSound } from './stampsound.js?v=2';
+import { createStampSound } from './stampsound.js?v=9';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -1005,10 +1005,11 @@ let padStrokeObj = null;
 // Drawing sound on this laptop when drawing on the pad (the output window plays its own when
 // drawing straight on the projection).
 const brushSound = createBrushSound();
-// Printmaking sounds for the stamp: pencil sketching while it's held, a peel when it leaves the page.
+// Printmaking sounds for the stamp: a pencil drawing while it's held, the print peeling when it leaves the page.
 // Browsers only play sound once the page has been clicked or a key pressed, so the first one unlocks it.
 const stampSound = createStampSound();
 stampSound.volume(S.stampSound);
+$('btnTrySound').addEventListener('click', () => { stampSound.unlock(); stampSound.preview(); });
 for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => stampSound.unlock(), { capture: true });
 brushSound.volume(S.drawSound);
 const padArea = () => { const r = (wallOn() ? wallView : pad).getBoundingClientRect(); return { left: r.left, width: r.width }; };

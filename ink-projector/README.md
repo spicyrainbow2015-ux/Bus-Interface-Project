@@ -150,11 +150,12 @@ yourself. **Place them for me** looks again.
 
 ### Stamp sounds
 
-The stamp sounds like printmaking. While it's held on a square, a pencil sketches on paper, and when it
-leaves the page, the print peels off the block: a crackling tear that quickens, then a soft papery flap.
-The sounds are made live (no sound files) and play from the operator page. **Stamp sounds** (under
-Source) sets their volume; 0 turns them off. Browsers only play sound once the page has been clicked, so
-click anywhere on it once after opening.
+The stamp sounds like printmaking. While it's held on a square (loading), a pencil draws continuously in
+loops, its scratch swaying like a moving hand. When the stamp leaves the page, the print peels off the
+block: a tacky crackle that quickens as the paper comes away, then a soft papery flap. The sounds are made
+live (no sound files) and play from the operator page. **Stamp sounds** (under Source) sets their volume
+(0 turns them off), and **▶ Try it** plays both. Browsers only play sound once the page has been clicked,
+so click anywhere on it once after opening.
 
 ### Brush textures
 

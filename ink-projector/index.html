@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=7">
+  <link rel="stylesheet" href="operator.css?v=9">
 </head>
 <body>
   <header class="top">
@@ -127,8 +127,8 @@
             </div>
             <p class="note">Any star sticker that isn't white, grey or black works, pale ones too. Press Teach, hold the stamp under the camera, then click right on the sticker in the Camera view.</p>
             <label class="field range">
-              <span>Stamp sounds (sketching, then a peel) <output data-for="stampSound" data-pct></output></span>
-              <input type="range" data-key="stampSound" min="0" max="1" step="0.05">
+              <span>Stamp sounds: pencil drawing, then the print peeling <output data-for="stampSound" data-pct></output></span>
+              <div class="sound-row"><input type="range" data-key="stampSound" min="0" max="1" step="0.05"><button id="btnTrySound">▶ Try it</button></div>
             </label>
             <label class="check toggle"><input type="checkbox" data-key="sheetTexture"> Brush textures: turn lines into random spray, hatching, ripples, dots or triangles</label>
             <p class="status-line" id="sheetStatus">Waiting for a sheet.</p>
@@ -334,6 +334,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=80"></script>
+  <script type="module" src="control.js?v=87"></script>
 </body>
 </html>
