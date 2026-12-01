@@ -133,6 +133,11 @@ paper is framed. Each one's border becomes a box outline, matched to the wall bo
 sheet. Notes are told apart from the paper by colour, in the paper's own light. A hand is colourful too,
 but it isn't box-shaped, so it's left out. Lines drawn on a note don't count as boxes.
 
+By default the whole camera view is read (**Camera area → Whole camera view**), so the sheet's edge
+doesn't need finding: the notes and drawn boxes are found in the view directly. Anything running off the
+picture (the table, a sleeve, a cut-off note) and the sheet's own outline are ignored. To read only part of
+the view, drag the corner dots and press **Lock**. **Find the paper edge** finds the sheet as before.
+
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 

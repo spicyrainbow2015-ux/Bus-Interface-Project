@@ -59,7 +59,11 @@ let frameData = null;
 
 let corners = null;            // normalized TL, TR, BR, BL in camera space
 let paperMode = 'auto';        // 'auto' | 'locked'
+const FULL_VIEW = [[0, 0], [1, 0], [1, 1], [0, 1]];
 if (Array.isArray(S.paperFrame) && S.paperFrame.length === 4) { corners = S.paperFrame.map(([x, y]) => [x, y]); paperMode = 'locked'; } // the frame you set
+// Paper + camera reads the whole camera view unless you frame the paper: the boxes (sticky notes, drawn
+// boxes) are found in it directly, so the sheet's own edge doesn't need finding
+else if (S.source === 'camera') { corners = FULL_VIEW.map(([x, y]) => [x, y]); paperMode = 'locked'; }
 let paperSeen = false;
 let candidate = null;
 let stableSince = 0;
@@ -151,7 +155,11 @@ async function start() {
     running = true;
   } else if (isPad()) {
     running = true;
-  } else if (S.source === 'camera' && testMedia) {
+  } else if (S.source === 'camera' && !corners) {
+    corners = FULL_VIEW.map(([x, y]) => [x, y]); paperMode = 'locked'; // the whole view until you frame the paper
+  }
+  if (sim || isPad()) { /* started above */ }
+  else if (S.source === 'camera' && testMedia) {
     // A test video or photo stands in for the camera (for trying things out without one)
     if (testMedia.kind === 'video') {
       video.srcObject = null;
@@ -619,6 +627,7 @@ function updateStatus() {
   else if (S.source === 'draw') { pp.textContent = 'Drawing on screen'; pp.className = 'pill ok'; }
   else if (S.source === 'phones') { pp.textContent = 'Phones drawing live'; pp.className = 'pill ok'; }
   else if (!corners) { pp.textContent = 'Paper: searching…'; pp.className = 'pill warn'; }
+  else if (paperMode === 'locked' && corners.every((c, k) => Math.abs(c[0] - FULL_VIEW[k][0]) + Math.abs(c[1] - FULL_VIEW[k][1]) < 0.001)) { pp.textContent = 'Reading the whole camera view'; pp.className = 'pill ok'; }
   else if (paperMode === 'locked') { pp.textContent = autoLocked ? 'Paper: found & locked' : 'Paper: your frame (locked)'; pp.className = 'pill ok'; }
   else { pp.textContent = paperSeen ? 'Paper: found (auto)' : 'Paper: not visible'; pp.className = paperSeen ? 'pill ok' : 'pill warn'; }
 
@@ -682,16 +691,19 @@ requestAnimationFrame(tick);
 function keepFrame() {
   if (!corners) return;
   S.paperFrame = corners.map(([x, y]) => [x, y]);
+  if (!S.sheetBoxesByHand) S.sheetBoxes = null; // the boxes are placed relative to the frame: find them again
   save();
 }
 $('btnAuto').addEventListener('click', () => {
   paperMode = 'auto'; autoLocked = false; stableSince = 0; candidate = null;
-  delete S.paperFrame; save();
+  delete S.paperFrame;
+  if (!S.sheetBoxesByHand) S.sheetBoxes = null;
+  save();
   updateStatus();
 });
 $('btnLock').addEventListener('click', () => { if (corners) { paperMode = 'locked'; autoLocked = false; keepFrame(); } updateStatus(); });
 $('btnFull').addEventListener('click', () => {
-  corners = [[0.02, 0.02], [0.98, 0.02], [0.98, 0.98], [0.02, 0.98]];
+  corners = FULL_VIEW.map(([x, y]) => [x, y]);
   paperMode = 'locked';
   autoLocked = false;
   keepFrame();
@@ -3123,7 +3135,8 @@ function findStickyNotes(img, w, h) {
       if (y < h - 1 && solid[i + w] && !lab[i + w]) { lab[i + w] = id; q[qt++] = i + w; }
     }
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-    if (b.area < n * 0.012 || b.area / (bw * bh) < 0.75 || bw > bh * 3 || bh > bw * 3) continue;
+    if (b.area < n * 0.012 || b.area > n * 0.3 || b.area / (bw * bh) < 0.75 || bw > bh * 3 || bh > bw * 3) continue;
+    if (b.x0 <= 1 || b.y0 <= 1 || b.x1 >= w - 2 || b.y1 >= h - 2) continue; // runs off the picture: the table, a sleeve, a cut-off note
     out.push({ quad: [b.tl, b.tr, b.br, b.bl].map(([x, y]) => [x, y]), cx: b.sx / b.area, cy: b.sy / b.area, area: b.area, bbox: [b.x0, b.y0, b.x1, b.y1] });
   }
   return out;
@@ -3159,7 +3172,13 @@ function placeBoxesForMe() {
   const { boxes } = sheetLayout();
   const notes = findStickyNotes(rect, rw, rh).map((c) => ({ ...c, note: true }));
   const inNote = (c) => notes.some((nt) => c.cx >= nt.bbox[0] && c.cx <= nt.bbox[2] && c.cy >= nt.bbox[1] && c.cy <= nt.bbox[3]);
-  const drawn = (findDrawnBoxes(inkBuf.mask, rw, rh, null) || []).filter((c) => !inNote(c)); // shapes drawn on a note aren't boxes
+  // Drawn boxes: not shapes drawn on a note, and not anything big enough to hold notes or a third of the
+  // view (that's the sheet's own edge against the table)
+  const holdsNote = (c) => {
+    const xs = c.quad.map((q) => q[0]), ys = c.quad.map((q) => q[1]);
+    return notes.some((nt) => nt.cx > Math.min(...xs) && nt.cx < Math.max(...xs) && nt.cy > Math.min(...ys) && nt.cy < Math.max(...ys));
+  };
+  const drawn = (findDrawnBoxes(inkBuf.mask, rw, rh, null) || []).filter((c) => !inNote(c) && !holdsNote(c) && c.area < rw * rh * 0.3);
   const cands = [...notes, ...drawn].sort((a, b) => b.area - a.area).slice(0, boxes.length);
   const matched = matchToLayout(cands, boxes);
   const prev = S.sheetBoxes || {};

@@ -128,7 +128,7 @@
         <summary>Boxes on the sheet</summary>
         <div class="fields">
           <ol class="steps">
-            <li>Frame the paper in the <b>Camera</b> view, then press <b>Lock</b> (below).</li>
+            <li>Point the camera at the sheet, with every box in view.</li>
             <li>Boxes are found on their own: <b>sticky notes</b> of any colour, and boxes drawn in pen or pencil. Each gets a coloured outline in <b>Paper, flattened</b>, named after its wall box.</li>
             <li>If one is off, drag its corner dots onto the box, or drag inside it to move it. Only what's inside the dashed line is read.</li>
           </ol>
@@ -140,14 +140,14 @@
       </details>
 
       <details class="panel group" open id="paperPanel">
-        <summary>Paper</summary>
+        <summary>Camera area</summary>
         <div class="fields">
           <div class="btn-row">
+            <button id="btnFull">Whole camera view</button>
             <button id="btnLock">Lock</button>
-            <button id="btnFull">Use full frame</button>
-            <button id="btnAuto">Auto-detect</button>
+            <button id="btnAuto">Find the paper edge</button>
           </div>
-          <p class="note">Drag the corner dots in the Camera view onto the paper's corners, then press Lock. <b>Auto-detect</b> looks for a white sheet on a darker surface.</p>
+          <p class="note">The whole camera view is read, and the boxes are found in it directly, so the paper's edge doesn't matter. To read only part of the view, drag the corner dots in the Camera view and press <b>Lock</b>.</p>
         </div>
       </details>
 
@@ -320,6 +320,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=56"></script>
+  <script type="module" src="control.js?v=58"></script>
 </body>
 </html>
