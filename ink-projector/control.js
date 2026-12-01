@@ -3195,8 +3195,6 @@ function placeBoxesForMe() {
 // "pressed"; once the stamp is lifted away and the hand has gone, the square is read without anything on it.
 const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
 const STAMP_HOLD = 2000;  // ms the stamp stays on a square to count (counted down 2, 1 on screen)
-const STAMP_SETTLE = 350; // ms of calm over the square after the stamp has gone, before reading
-const STAMP_GIVEUP = 5000;
 const boxName = (id) => (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square';
 
 // The pink star in the camera frame, as { x, y } camera pixels, or null
@@ -3362,6 +3360,7 @@ function stampTick(now, inkCount) {
   stamp.seen = onSheet ? star : null;
   if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
   const still = stillnessMap();
+  updateCleanPicture(now, still, !!raw);
   const box = onSheet ? boxNear(at) : null;
   const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
   if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
@@ -3396,31 +3395,76 @@ function stampTick(now, inkCount) {
     if (onSheet && (!box || box === stamp.box)) { stamp.goneSince = 0; return; } // still on (or near) its square
     if (!stamp.goneSince) { stamp.goneSince = now; return; }
     if (now - stamp.goneSince < 300) return; // a finger over the star for a moment isn't leaving
-    stamp.state = 'lifted'; stamp.liftedAt = now; stamp.since = 0;
+    stamp.state = 'lifted'; stamp.liftedAt = now; stamp.cleanFor = stamp.calmFor = 0;
     stamp.badge = { box: stamp.box, text: 'Sending…', progress: 1 };
-    setSheetStatus(`Reading ${boxName(stamp.box)}…`);
+    setSheetStatus(`Sending ${boxName(stamp.box)}…`);
     return;
   }
-  // 3. Gone: read the square once nothing moves over it, and send it
+  // 3. Gone: check the hand has really left the square, then read it and send it
   if (stamp.state === 'lifted') {
     if (onSheet && box === stamp.box) { stamp.state = 'pressed'; stamp.goneSince = 0; stamp.badge = { box: stamp.box, text: 'Remove your hand', progress: 1 }; return; }
     // Already on another square: this one has been left, so send it now and start counting the new one
     if (box) {
-      captureSheet(inkCount, stamp.hold || stamp.at);
-      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box; stamp.badge = null;
+      sendStamped(now, inkCount);
+      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
       return;
     }
-    if (boxCalm(stamp.box, still)) { if (!stamp.since) stamp.since = now; }
-    else stamp.since = 0;
-    const ready = stamp.since && now - stamp.since > STAMP_SETTLE;
-    if (ready || now - stamp.liftedAt > STAMP_GIVEUP) {
-      stamp.state = 'idle';
-      if (!ready) { stamp.badge = null; setSheetStatus(`Couldn't get a clear look at ${boxName(stamp.box)}. Keep hands off the sheet and stamp it again.`); return; }
-      const before = sheet.count;
-      captureSheet(inkCount, stamp.hold || stamp.at);
-      stamp.badge = sheet.count > before ? { box: stamp.box, text: 'Sent', progress: 1, until: now + 1500 } : null;
+    // The hand has gone when the square looks as it did before the stamp came (the stamp leaves no mark),
+    // or, if the light changed, when nothing has moved over it for a second
+    const clear = boxLooksClean(stamp.box), calm = boxCalm(stamp.box, still);
+    stamp.cleanFor = clear ? (stamp.cleanFor || now) : 0;
+    stamp.calmFor = calm ? (stamp.calmFor || now) : 0;
+    const ready = (stamp.cleanFor && now - stamp.cleanFor > 300) || (stamp.calmFor && now - stamp.calmFor > 1000);
+    if (!ready) {
+      const waiting = now - stamp.liftedAt > 1500;
+      stamp.badge = { box: stamp.box, text: waiting ? 'Move your hand away' : 'Sending…', progress: 1 };
+      setSheetStatus(waiting ? `Waiting for the hand to leave ${boxName(stamp.box)}…` : `Sending ${boxName(stamp.box)}…`);
+      return;
     }
+    sendStamped(now, inkCount);
+    stamp.state = 'idle';
   }
+}
+
+// Read the stamped square and send it to the wall; the badge says how it went
+function sendStamped(now, inkCount) {
+  const before = sheet.count, id = stamp.box;
+  captureSheet(inkCount, stamp.hold || stamp.at);
+  stamp.cleanFor = stamp.calmFor = 0;
+  stamp.badge = sheet.count > before
+    ? { box: id, text: 'Sent', progress: 1, until: now + 2000 }
+    : { box: id, text: 'Nothing drawn here', progress: 1, until: now + 2500, warn: true };
+}
+
+// A clean picture of the sheet: taken while nothing moves and no stamp is in view, so it shows the
+// squares with nobody's hand over them
+let cleanGray = null, cleanSince = 0;
+function updateCleanPicture(now, still, starSeen) {
+  if (!inkBuf || stamp.state === 'lifted' || stamp.state === 'pressed') { cleanSince = 0; return; }
+  let calm = !starSeen;
+  for (let b = 0; calm && b < still.length; b++) if (!still[b]) calm = false;
+  if (!calm) { cleanSince = 0; return; }
+  if (!cleanSince) cleanSince = now;
+  if (now - cleanSince < 600) return;
+  const g = inkBuf.gray;
+  if (!cleanGray || cleanGray.length !== g.length) cleanGray = new Float32Array(g.length);
+  cleanGray.set(g);
+}
+// Does the square look like its clean picture again (under 1.5% of it changed)?
+function boxLooksClean(id) {
+  if (!cleanGray || cleanGray.length !== rw * rh) return false;
+  const m = sheetQuads().find((q) => q.id === id);
+  if (!m) return false;
+  const g = inkBuf.gray;
+  const x0 = Math.max(0, Math.floor(Math.min(...m.quad.map((c) => c[0])) * rw)), x1 = Math.min(rw - 1, Math.ceil(Math.max(...m.quad.map((c) => c[0])) * rw));
+  const y0 = Math.max(0, Math.floor(Math.min(...m.quad.map((c) => c[1])) * rh)), y1 = Math.min(rh - 1, Math.ceil(Math.max(...m.quad.map((c) => c[1])) * rh));
+  let tot = 0, diff = 0;
+  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
+    const i = y * rw + x, dl = g[i] - cleanGray[i];
+    tot++;
+    if (dl > 30 || dl < -30) diff++;
+  }
+  return tot > 0 && diff / tot < 0.015;
 }
 
 // The stamp's badge on its box: a ring that fills over the 2 seconds, a star in the middle, and the
@@ -3444,7 +3488,7 @@ function drawStampBadge(c, x, y, R, badge) {
   c.strokeStyle = 'rgba(255, 91, 209, 0.3)'; c.stroke();
   c.beginPath(); c.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, badge.progress));
   c.strokeStyle = pink; c.stroke();
-  c.fillStyle = badge.text === 'Sent' ? '#5fd38d' : pink;
+  c.fillStyle = badge.text === 'Sent' ? '#5fd38d' : badge.warn ? '#ffb547' : pink;
   drawStampStar(c, x, y, R * 0.5);
   // The number (or words) under the circle, on a dark pill
   const big = badge.text.length <= 2;

@@ -148,8 +148,12 @@ star sticker on top of its white handle. It ignores hands, skin and the red stic
 1. Hold the stamp on a square. A star badge appears on that box in the Camera and Paper views and counts
    down **2, 1**.
 2. After 2 seconds the badge says **Remove your hand**.
-3. Once the stamp is out of the camera's view and nothing is moving over the square, that one square
-   goes to its wall box, in a random colour, and the badge says **Sent**.
+3. Once the stamp is out of the camera's view, the badge says **Sending…**. The camera checks that the
+   hand has really left the square: the square must look as it did before the stamp came (the stamp
+   leaves no mark), or, if the light changed, nothing may move over it for a second. While a hand is
+   still there, the badge says **Move your hand away**.
+4. Then that one square goes to its wall box, in a random colour, and the badge says **Sent**. If there's
+   nothing drawn in it, the badge says **Nothing drawn here**.
 
 - Lifting the stamp before the countdown ends cancels it.
 - Moving the stamp straight to another square sends the first one and starts a new countdown.
