@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 34;
+const BUILD = 35;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -3971,8 +3971,10 @@ function sendStampGhost(box, at, now) {
     if (ghostShown) { CH.postMessage({ type: 'stampGhost', rect: null }); ghostShown = false; }
     return;
   }
-  const progress = stamp.state === 'hover' && stamp.box === box ? Math.min(1, (now - stamp.since) / STAMP_HOLD) : stamp.state === 'pressed' ? 1 : 0;
-  CH.postMessage({ type: 'stampGhost', rect: place.rect, progress });
+  const loading = stamp.state === 'hover' && stamp.box === box, ready = stamp.state === 'pressed' && stamp.box === box;
+  const progress = loading ? Math.min(1, (now - stamp.since) / STAMP_HOLD) : ready ? 1 : 0;
+  // moving: just the ghost; loading: the ring filling; ready: full ring and "lift" (same as the operator's badge)
+  CH.postMessage({ type: 'stampGhost', rect: place.rect, progress, state: ready ? 'ready' : loading ? 'loading' : 'moving' });
   ghostShown = true;
 }
 // The design, for the ghost (a lighter copy: a few thousand points is plenty)

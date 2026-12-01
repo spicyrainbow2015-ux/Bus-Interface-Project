@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 34; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 35; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -456,7 +456,7 @@ let last = performance.now();
 // Once the stamp is inked, a faint ghost of its design follows the stamp over the boxes (with a soft trail
 // as it moves) and brightens through the one-second hold, showing where it will print. Drawn on the flat
 // picture, so it's warped into the mapped boxes like everything else.
-const ghost = { cv: null, rect: null, progress: 0, seen: -1, trail: [] };
+const ghost = { cv: null, rect: null, progress: 0, seen: -1, trail: [], state: 'moving', stateSince: 0 };
 function setGhostDesign(pts) {
   if (!pts || !pts.length) { ghost.cv = null; return; }
   const N = 160, cv = document.createElement('canvas'); cv.width = cv.height = N;
@@ -493,6 +493,34 @@ function drawGhost(t) {
     ctx.filter = 'none';
     ctx.globalAlpha = a;
     ctx.drawImage(ghost.cv, x, y, w, h);
+  }
+  // Held still: a ring around the print fills over the second (like the operator's badge); full, it
+  // pulses outwards with "Lift" so the visitor knows to take their hand off
+  if (ghost.rect && fade > 0 && (ghost.state === 'loading' || ghost.state === 'ready')) {
+    const r = ghost.rect, cxp = toX(r.x + r.w / 2), cyp = toY(r.y + r.h / 2);
+    const R = Math.max(r.w * layout.w * sx, r.h * layout.h * sy) * 0.62, lw = Math.max(2, R * 0.07);
+    ctx.globalAlpha = fade;
+    ctx.lineCap = 'round';
+    ctx.lineWidth = lw;
+    ctx.strokeStyle = 'rgba(255,240,220,0.18)'; // the track
+    ctx.beginPath(); ctx.arc(cxp, cyp, R, 0, Math.PI * 2); ctx.stroke();
+    const end = -Math.PI / 2 + Math.PI * 2 * Math.min(1, ghost.progress);
+    ctx.strokeStyle = 'rgba(255,225,190,0.25)'; ctx.lineWidth = lw * 3; // a soft glow under the filled part
+    ctx.beginPath(); ctx.arc(cxp, cyp, R, -Math.PI / 2, end); ctx.stroke();
+    ctx.strokeStyle = 'rgba(255,236,210,0.95)'; ctx.lineWidth = lw;
+    ctx.beginPath(); ctx.arc(cxp, cyp, R, -Math.PI / 2, end); ctx.stroke();
+    if (ghost.state === 'ready') {
+      // a ripple going out, about twice a second, and the word
+      const ph = ((t - ghost.stateSince) * 1.8) % 1;
+      ctx.globalAlpha = fade * (1 - ph) * 0.7;
+      ctx.lineWidth = lw * 0.6;
+      ctx.beginPath(); ctx.arc(cxp, cyp, R * (1 + ph * 0.45), 0, Math.PI * 2); ctx.stroke();
+      ctx.globalAlpha = fade * (0.75 + 0.25 * Math.sin((t - ghost.stateSince) * 7));
+      ctx.fillStyle = 'rgba(255,240,220,1)';
+      ctx.font = `600 ${Math.max(12, Math.round(R * 0.34))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'top';
+      ctx.fillText('Lift', cxp, cyp + R + lw * 2.5);
+    }
   }
   ctx.restore();
   if (fade <= 0) ghost.rect = null;
@@ -583,6 +611,8 @@ CH.onmessage = ({ data: m }) => {
     const t = performance.now() / 1000;
     if (m.rect) {
       ghost.rect = m.rect; ghost.progress = m.progress || 0; ghost.seen = t;
+      if (m.state !== ghost.state) ghost.stateSince = t;
+      ghost.state = m.state || 'moving';
       const last = ghost.trail[ghost.trail.length - 1];
       if (!last || Math.hypot(last.x - (m.rect.x + m.rect.w / 2), last.y - (m.rect.y + m.rect.h / 2)) > 0.004) {
         ghost.trail.push({ x: m.rect.x + m.rect.w / 2, y: m.rect.y + m.rect.h / 2, r: Math.min(m.rect.w, m.rect.h / aspect) / 2, t });

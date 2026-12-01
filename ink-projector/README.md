@@ -163,7 +163,9 @@ yourself. **Place them for me** looks again.
    to start). Prints stay inside their box.
    Once the stamp is inked, the wall shows a faint ghost of the design wherever the stamp is over a box,
    with a soft trail as it moves, brightening through the one-second hold, so you can see where it will
-   print before committing.
+   print before committing. Held still, a ring around it fills over the second (as on the operator page);
+   when it's full the ring pulses outwards and **Lift** appears under it, so the visitor knows to take
+   their hand off.
 4. Stamp as many times as you like; each print glows on its own clock. After 20 prints the wall clears
    (after **Clear the wall after a full round**). Ink a new design any time.
 
