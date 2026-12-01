@@ -3308,18 +3308,6 @@ function camToSheet(pt) {
 const sheetQuads = () => (S.sheetBoxMode === 'mark' ? markedQuads()
   : sheetLayout().boxes.map((b) => ({ id: b.id, quad: [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]] })));
 
-// Nothing moving over one box (and a little around it): the hand has left that square
-function boxCalm(id, still) {
-  const m = sheetQuads().find((q) => q.id === id);
-  if (!m) return false;
-  const pad = 0.03;
-  const u0 = Math.min(...m.quad.map((c) => c[0])) - pad, u1 = Math.max(...m.quad.map((c) => c[0])) + pad;
-  const v0 = Math.min(...m.quad.map((c) => c[1])) - pad, v1 = Math.max(...m.quad.map((c) => c[1])) + pad;
-  const bx0 = Math.max(0, Math.floor((u0 * rw) / MB)), bx1 = Math.min(mbw - 1, Math.floor((u1 * rw) / MB));
-  const by0 = Math.max(0, Math.floor((v0 * rh) / MB)), by1 = Math.min(mbh - 1, Math.floor((v1 * rh) / MB));
-  for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) if (!still[by * mbw + bx]) return false;
-  return true;
-}
 
 // Which wall box a point on the sheet is over (for the status line while pressing)
 function boxNear(at) {
@@ -3378,8 +3366,7 @@ function stampTick(now, inkCount) {
   const onSheet = at && at.u > -0.05 && at.u < 1.05 && at.v > -0.05 && at.v < 1.05;
   stamp.seen = onSheet ? star : null;
   if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
-  const still = stillnessMap();
-  updateCleanPicture(now, still, !!raw);
+  updateCells(stamp.state !== 'idle' || !!raw);
   const box = onSheet ? boxNear(at) : null;
   const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
   if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
@@ -3429,13 +3416,15 @@ function stampTick(now, inkCount) {
       return;
     }
     // The hand has gone when the square looks as it did before the stamp came (the stamp leaves no mark),
-    // or, if the light changed, when nothing has moved over it for a second
-    const clear = boxLooksClean(stamp.box), calm = boxCalm(stamp.box, still);
-    stamp.cleanFor = clear ? (stamp.cleanFor || now) : 0;
-    stamp.calmFor = calm ? (stamp.calmFor || now) : 0;
-    const ready = (stamp.cleanFor && now - stamp.cleanFor > 120) || (stamp.calmFor && now - stamp.calmFor > 600);
+    // or when nothing has moved over it for half a second and it's mostly as before. It never waits more
+    // than 1.5 seconds: by then the hand is gone (and a very noisy camera can't hold it up).
+    const sq = squareState(stamp.box);
+    stamp.cleanFor = sq.changed < 0.04 ? (stamp.cleanFor || now) : 0;
+    stamp.calmFor = sq.moving === 0 && sq.changed < 0.25 ? (stamp.calmFor || now) : 0;
+    const ready = (stamp.cleanFor && now - stamp.cleanFor > 120) || (stamp.calmFor && now - stamp.calmFor > 500)
+      || now - stamp.liftedAt > 1500;
     if (!ready) {
-      const waiting = now - stamp.liftedAt > 1200;
+      const waiting = now - stamp.liftedAt > 900;
       stamp.badge = { box: stamp.box, text: waiting ? 'Move your hand away' : 'Sending…', progress: 1 };
       setSheetStatus(waiting ? `Waiting for the hand to leave ${boxName(stamp.box)}…` : `Sending ${boxName(stamp.box)}…`);
       return;
@@ -3464,35 +3453,60 @@ function sendStamped(now, inkCount) {
     : { box: id, text: 'Nothing drawn here', progress: 1, until: now + 2500, warn: true };
 }
 
-// A clean picture of the sheet: taken while nothing moves and no stamp is in view, so it shows the
-// squares with nobody's hand over them
-let cleanGray = null, cleanSince = 0;
-function updateCleanPicture(now, still, starSeen) {
-  if (!inkBuf || stamp.state === 'lifted' || stamp.state === 'pressed') { cleanSince = 0; return; }
-  let calm = !starSeen;
-  for (let b = 0; calm && b < still.length; b++) if (!still[b]) calm = false;
-  if (!calm) { cleanSince = 0; return; }
-  if (!cleanSince) cleanSince = now;
-  if (now - cleanSince < 600) return;
-  const g = inkBuf.gray;
-  if (!cleanGray || cleanGray.length !== g.length) cleanGray = new Float32Array(g.length);
-  cleanGray.set(g);
-}
-// Does the square look like its clean picture again (under 1.5% of it changed)?
-function boxLooksClean(id) {
-  if (!cleanGray || cleanGray.length !== rw * rh) return false;
-  const m = sheetQuads().find((q) => q.id === id);
-  if (!m) return false;
-  const g = inkBuf.gray;
-  const x0 = Math.max(0, Math.floor(Math.min(...m.quad.map((c) => c[0])) * rw)), x1 = Math.min(rw - 1, Math.ceil(Math.max(...m.quad.map((c) => c[0])) * rw));
-  const y0 = Math.max(0, Math.floor(Math.min(...m.quad.map((c) => c[1])) * rh)), y1 = Math.min(rh - 1, Math.ceil(Math.max(...m.quad.map((c) => c[1])) * rh));
-  let tot = 0, diff = 0;
-  for (let y = y0; y <= y1; y += 2) for (let x = x0; x <= x1; x += 2) {
-    const i = y * rw + x, dl = g[i] - cleanGray[i];
-    tot++;
-    if (dl > 30 || dl < -30) diff++;
+// Has the hand left the square? The sheet is watched as a grid of small cells (8×8 pixel averages), which
+// smooths out camera noise. Each cell keeps a clean value: what it looks like with nothing over it, taken
+// whenever it has held still for half a second while no stamp is in use. A square is clear again when its
+// cells match their clean values, after allowing for the camera brightening or darkening the whole picture
+// (phones adjust exposure when a hand leaves).
+const CELL = 8;
+let cells = null; // { w, h, cur, prev, clean, still }
+function updateCells(lockClean) {
+  if (!inkBuf) return;
+  const cw = Math.ceil(rw / CELL), ch = Math.ceil(rh / CELL), n = cw * ch;
+  if (!cells || cells.w !== cw || cells.h !== ch) {
+    cells = { w: cw, h: ch, cur: new Float32Array(n), prev: new Float32Array(n), clean: new Float32Array(n).fill(-1), still: new Uint8Array(n), sum: new Float32Array(n), cnt: new Uint16Array(n) };
   }
-  return tot > 0 && diff / tot < 0.015;
+  const g = inkBuf.gray, { cur, prev, clean, still, sum, cnt } = cells;
+  sum.fill(0); cnt.fill(0);
+  for (let y = 0; y < rh; y++) {
+    const row = ((y / CELL) | 0) * cw;
+    for (let x = 0; x < rw; x++) { const c = row + ((x / CELL) | 0); sum[c] += g[y * rw + x]; cnt[c]++; }
+  }
+  // How much cells flicker from frame to frame with nothing happening (camera noise), so "moving" means
+  // clearly more than that
+  const flick = [];
+  for (let c = 0; c < n; c++) { cur[c] = sum[c] / Math.max(1, cnt[c]); if (c % 3 === 0) flick.push(Math.abs(cur[c] - prev[c])); }
+  flick.sort((p, q) => p - q);
+  const moveT = Math.max(6, (flick[flick.length >> 1] || 0) * 4);
+  cells.noise = moveT;
+  for (let c = 0; c < n; c++) {
+    still[c] = Math.abs(cur[c] - prev[c]) > moveT ? 0 : Math.min(255, still[c] + 1);
+    if (!lockClean && (still[c] >= 4 || clean[c] < 0)) clean[c] = clean[c] < 0 ? cur[c] : clean[c] * 0.5 + cur[c] * 0.5;
+    prev[c] = cur[c];
+  }
+}
+// How much of a square differs from its clean look (0..1), and how much of it is moving (0..1)
+function squareState(id) {
+  const m = sheetQuads().find((q) => q.id === id);
+  if (!m || !cells) return { changed: 1, moving: 1 };
+  const { w: cw, h: ch, cur, clean, still } = cells;
+  // The whole picture's brightness shift since the clean look (the middle value, so a hand doesn't skew it)
+  const shifts = [];
+  for (let c = 0; c < cur.length; c += 5) if (clean[c] >= 0) shifts.push(cur[c] - clean[c]);
+  shifts.sort((p, q) => p - q);
+  const shift = shifts.length ? shifts[shifts.length >> 1] : 0;
+  const x0 = Math.max(0, Math.floor((Math.min(...m.quad.map((c) => c[0])) * rw) / CELL)), x1 = Math.min(cw - 1, Math.floor((Math.max(...m.quad.map((c) => c[0])) * rw) / CELL));
+  const y0 = Math.max(0, Math.floor((Math.min(...m.quad.map((c) => c[1])) * rh) / CELL)), y1 = Math.min(ch - 1, Math.floor((Math.max(...m.quad.map((c) => c[1])) * rh) / CELL));
+  let tot = 0, changed = 0, moving = 0;
+  const changeT = Math.max(14, (cells.noise || 6) * 1.5);
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    const c = y * cw + x;
+    if (clean[c] < 0) continue;
+    tot++;
+    if (Math.abs(cur[c] - clean[c] - shift) > changeT) changed++;
+    if (still[c] < 2) moving++;
+  }
+  return { changed: tot ? changed / tot : 1, moving: tot ? moving / tot : 1 };
 }
 
 // The stamp's badge on its box: a ring that fills over the 2 seconds, a star in the middle, and the

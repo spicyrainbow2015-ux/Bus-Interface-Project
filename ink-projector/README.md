@@ -154,9 +154,8 @@ star sticker on top of its white handle. It ignores hands, skin and the red stic
    and its ring fills over **1 second**.
 2. After 1 second the badge says **Remove your hand**.
 3. Once the stamp is out of the camera's view, the badge says **Sending…**. The camera checks that the
-   hand has really left the square: the square must look as it did before the stamp came (the stamp
-   leaves no mark), or, if the light changed, nothing may move over it for a second. While a hand is
-   still there, the badge says **Move your hand away**.
+   hand has left the square, comparing it in small patches with how it looked before the stamp came. That
+   allows for camera noise and the picture brightening or darkening. It never waits more than 1.5 seconds.
 4. Then that one square goes to its wall box, in a random colour, and the badge says **Sent**. If there's
    nothing drawn in it, the badge says **Nothing drawn here**.
 
