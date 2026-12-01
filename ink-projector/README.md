@@ -151,9 +151,10 @@ yourself. **Place them for me** looks again.
 ### Build your own stamp
 
 **What the stamp does** (under Source) picks how the stamp works. **Build your own stamp** (the default):
-1. The sheet has a fifth box, the **Stamp design** box (the white outline in Input), where a visitor draws
-   their stamp design. It's found with the other boxes, as the one that doesn't sit like the wall boxes;
-   if the wrong one is picked, press **Pick the design box** and click the right one in Input.
+1. The sheet has five boxes. Draw your design on one of them and stamp it first: the first box stamped
+   becomes the **Stamp design** box (the white outline in Input), and the other four are matched to the
+   wall boxes by where they sit. It stays that way until **Find boxes again** (or **Restart camera**);
+   **Pick the design box** changes it by hand.
 2. Holding the stamp on the design box for a second inks it: the drawing is read, trimmed to the drawing,
    and given one random colour (and a brush texture, if that's on). The preview next to the instructions
    shows the design on the stamp now.
