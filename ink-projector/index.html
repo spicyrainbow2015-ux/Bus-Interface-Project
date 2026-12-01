@@ -133,7 +133,7 @@
           </label>
           <label class="field" id="fieldDevice">
             <span>Camera</span>
-            <select id="selDevice"><option value="">Default camera</option></select>
+            <select id="selDevice"><option value="">Automatic (your phone if connected)</option></select>
           </label>
           <label class="field" id="fieldFile">
             <span>Photo</span>
@@ -153,8 +153,10 @@
               <select data-key="sheetTrigger">
                 <option value="button">When I press Submit (or Enter)</option>
                 <option value="auto">Automatically, once it's placed and still</option>
+                <option value="stamp">When the stamp is held on a square</option>
               </select>
             </label>
+            <p class="note" id="stampNote">Stamp mode: hold the stamp (pink star sticker on top) on a square for 2 seconds. A star badge counts down 2, 1 on that box in the Camera and Paper views, then says "Remove your hand". Once the stamp is out of the camera's view, that one square goes to its wall box. Submit still reads the whole sheet.</p>
             <button id="btnSubmitSheet" class="primary">Submit sheet <kbd>Enter</kbd></button>
             <label class="field">
               <span>Boxes on the sheet</span>
@@ -348,6 +350,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=39"></script>
+  <script type="module" src="control.js?v=48"></script>
 </body>
 </html>

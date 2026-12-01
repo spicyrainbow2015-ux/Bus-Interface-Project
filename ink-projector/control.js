@@ -112,6 +112,7 @@ function updateSourceFields() {
   $('sheetFields').hidden = !sheetMode();
   $('btnSubmitSheet').hidden = !sheetMode() || S.sheetTrigger === 'auto';
   $('markFields').hidden = !sheetMode() || S.sheetBoxMode !== 'mark';
+  $('stampNote').hidden = !sheetMode() || S.sheetTrigger !== 'stamp';
   $('camStage').hidden = draw;
   $('paperRow').hidden = draw;
   $('padStage').hidden = !draw;
@@ -145,15 +146,20 @@ async function start() {
     running = true;
   } else if (S.source === 'camera') {
     try {
-      const id = $('selDevice').value;
-      stream = await navigator.mediaDevices.getUserMedia({
-        video: { deviceId: id ? { exact: id } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+      const id = await pickCamera();
+      const want = (deviceId) => navigator.mediaDevices.getUserMedia({
+        video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
         audio: false,
       });
+      try { stream = await want(id); } catch (e) { if (!id) throw e; stream = await want(''); } // the saved camera is gone: use the default
       video.srcObject = stream;
       await video.play();
       running = true;
-      listCameras();
+      await listCameras();
+      // The first start can't see camera names until permission is given; now it can, so switch to the phone if it's there
+      const better = await pickCamera();
+      const now = stream.getVideoTracks()[0].getSettings().deviceId;
+      if (better && now && better !== now && !id) { start(); return; }
     } catch (err) {
       showEmpty('Camera unavailable: ' + err.message);
       return;
@@ -170,16 +176,62 @@ function stopCamera() {
   stream = null;
 }
 
-async function listCameras() {
-  const sel = $('selDevice');
-  const current = sel.value;
-  const devices = (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput');
-  sel.innerHTML = '<option value="">Default camera</option>' +
-    devices.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Camera ' + (i + 1)}</option>`).join('');
-  sel.value = current;
+// Cameras. The one you pick is remembered by name (ids can change between visits), and a phone
+// camera (iPhone Continuity Camera, or a webcam app like Camo / EpocCam / DroidCam) is picked
+// on its own if you haven't chosen one. A phone that connects later shows up without a reload.
+const CAM_KEY = 'inkProjector.camera';
+const PHONE_CAM = /iphone|ipad|continuity|camo|epoccam|droidcam|iriun|phone|android/i;
+let camChosen = null;
+let camCount = 0;
+try { camChosen = localStorage.getItem(CAM_KEY); } catch {}
+const camLabel = (d, i) => d.label || 'Camera ' + (i + 1);
+
+async function videoInputs() {
+  try { return (await navigator.mediaDevices.enumerateDevices()).filter((d) => d.kind === 'videoinput'); } catch { return []; }
 }
 
-$('selDevice').addEventListener('change', () => { if (S.source === 'camera') start(); });
+// The device id to open: your saved camera if it's here, else a phone camera, else the default.
+async function pickCamera() {
+  const sel = $('selDevice');
+  const devices = await videoInputs();
+  if (!devices.some((d) => d.label)) return sel.value; // no permission yet: names arrive after the first start
+  const saved = camChosen && devices.find((d) => d.label === camChosen);
+  const phone = !camChosen && devices.find((d) => PHONE_CAM.test(d.label));
+  const pick = saved || phone;
+  return pick ? pick.deviceId : sel.value;
+}
+
+async function listCameras() {
+  const sel = $('selDevice');
+  const devices = await videoInputs();
+  const track = stream && stream.getVideoTracks()[0];
+  const live = track && track.getSettings ? track.getSettings().deviceId : '';
+  sel.innerHTML = '<option value="">Automatic (your phone if connected)</option>' +
+    devices.map((d, i) => `<option value="${d.deviceId}">${camLabel(d, i)}${PHONE_CAM.test(d.label) ? ' (phone)' : ''}</option>`).join('');
+  sel.value = camChosen && devices.some((d) => d.deviceId === live) ? live : '';
+  camCount = devices.length;
+  return devices;
+}
+
+navigator.mediaDevices && navigator.mediaDevices.addEventListener && navigator.mediaDevices.addEventListener('devicechange', async () => {
+  const devices = await videoInputs();
+  if (S.source !== 'camera') { camCount = devices.length; return; }
+  const before = camCount; camCount = devices.length;
+  const id = await pickCamera();
+  const track = stream && stream.getVideoTracks()[0];
+  const live = track && track.getSettings ? track.getSettings().deviceId : '';
+  const gone = track && track.readyState === 'ended';
+  if (gone || (id && id !== live && devices.length > before)) start(); // phone connected, or the camera in use went away
+  else listCameras();
+});
+
+$('selDevice').addEventListener('change', () => {
+  const sel = $('selDevice');
+  const opt = sel.selectedOptions[0];
+  camChosen = sel.value ? opt.textContent.replace(/ \(phone\)$/, '') : null;
+  try { camChosen ? localStorage.setItem(CAM_KEY, camChosen) : localStorage.removeItem(CAM_KEY); } catch {}
+  if (S.source === 'camera') start();
+});
 $('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -450,6 +502,15 @@ function drawCamera() {
   camCtx.textAlign = 'center';
   camCtx.fillStyle = color;
   camCtx.fillText('TOP', (a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 10 * u);
+  // The stamp, when it's seen
+  if (stampMode() && stamp.seen) {
+    camCtx.beginPath();
+    camCtx.arc(stamp.seen.x, stamp.seen.y, Math.max(14 * u, stamp.seen.r * 1.6), 0, Math.PI * 2);
+    camCtx.lineWidth = 2 * u;
+    camCtx.strokeStyle = '#ffffff';
+    camCtx.stroke();
+  }
+  drawStampOnCamera(u);
 }
 
 function drawPaperAndInk() {
@@ -483,6 +544,7 @@ function drawPaperAndInk() {
       }
     }
   }
+  drawStampOnPaper();
 }
 
 function updateStatus() {
@@ -2599,6 +2661,10 @@ updateWallView();
 // clears itself (Each drawing's glow, and drawings taking turns, happen in the output window).
 const SHEET_COLORS = ['#ff4d6d', '#ff8a3d', '#ffd23f', '#4dff88', '#3dd6ff', '#5b7cff', '#b45bff', '#ff5bd1', '#7affe4', '#c6ff3d'];
 const SHEETS_PER_ROUND = 5;
+// With the stamp, each stamped square is one submission: the wall clears after as many squares as 5 full sheets
+const stampMode = () => sheetMode() && S.sheetTrigger === 'stamp';
+const roundSize = () => (stampMode() ? SHEETS_PER_ROUND * Math.max(1, sheetLayout().boxes.length) : SHEETS_PER_ROUND);
+const unitWord = (n) => (stampMode() ? (n === 1 ? 'square' : 'squares') : n === 1 ? 'sheet' : 'sheets');
 const SHEET_SPREAD = [[0, 0], [0.6, 0.2], [-0.2, 0.6]]; // particles per ink pixel, offsets in sheet pixels
 const sheet = { state: 'empty', since: 0, count: 0, n: 0, clearTimer: 0, goneSince: 0, baseline: 0, lastColor: -1 };
 const sheetChunks = new Map(); // group -> { pts, box, rect } (for output windows opened later)
@@ -2620,7 +2686,7 @@ function sheetModeChanged() {
     updateSourceFields();
   }
   sheet.state = 'empty'; sheet.since = 0;
-  setSheetStatus(sheet.count ? `${sheet.count} of ${SHEETS_PER_ROUND} sheets on the wall. Place the next sheet.` : 'Waiting for a sheet.');
+  setSheetStatus(stampMode() ? (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Press the stamp on a square, then lift it.') : sheet.count ? `${sheet.count} of ${SHEETS_PER_ROUND} sheets on the wall. Place the next sheet.` : 'Waiting for a sheet.');
 }
 
 // Where each box sits on the sheet: its place on the wall, straightened, fitted to the paper.
@@ -2653,6 +2719,7 @@ function sheetLayout() {
 }
 
 function sheetTick(now, inkCount) {
+  if (stampMode()) { stampTick(now, inkCount); return; }
   if (sheetByButton()) {
     // Read only when Submit is pressed; meanwhile just say whether a sheet is ready
     if (now - (sheet.hintAt || 0) > 400) {
@@ -2687,13 +2754,16 @@ function sheetTick(now, inkCount) {
   if (now - sheet.since > 700) captureSheet(inkCount);
 }
 
-function captureSheet(inkCount) {
+function captureSheet(inkCount, stampAt = null) {
   const { boxes } = sheetLayout();
   const parts = new Map(mapParts().parts.map((p) => [p.id, p]));
   const mask = inkBuf.mask;
   const per = new Map();
   // Boxes drawn by hand on the sheet? Then they're used instead of the printed template's positions.
   const drawn = S.sheetBoxMode === 'mark' ? markedBoxes(boxes) : findDrawnBoxes(mask, rw, rh, boxes);
+  // Stamped: only the square the stamp was pressed on goes up
+  const only = stampAt ? stampedBoxId(stampAt, drawn, boxes) : null;
+  if (stampAt && !only) { setSheetStatus("The stamp wasn't on any of the squares. Press it inside one."); return; }
   // One random colour for the whole sheet (never the same as the last one)
   let ci;
   do { ci = Math.floor(Math.random() * SHEET_COLORS.length); } while (ci === sheet.lastColor && SHEET_COLORS.length > 1);
@@ -2709,7 +2779,7 @@ function captureSheet(inkCount) {
         const i = y * rw + x;
         if (!mask[i] || drawn.depth[i] <= drawn.edge) continue;
         const b = drawn.byLabel.get(drawn.label[i]);
-        if (!b) continue;
+        if (!b || (only && b.id !== only)) continue;
         const p = parts.get(b.id);
         if (!p) continue;
         const h = b.h;
@@ -2732,6 +2802,7 @@ function captureSheet(inkCount) {
       if (!mask[i]) continue;
       const u = (x + 0.5) / rw;
       for (const b of boxes) {
+        if (only && b.id !== only) continue;
         const tu = (u - b.x) / b.w, tv = (v - b.y) / b.h;
         if (tu < inset || tu > 1 - inset || tv < inset || tv > 1 - inset) continue;
         const p = parts.get(b.id);
@@ -2756,15 +2827,18 @@ function captureSheet(inkCount) {
   if (total < 20) {
     sheet.justSent = performance.now();
     const again = sheetByButton() ? '' : ' Take the sheet away and try another.';
-    setSheetStatus(drawn ? `Found ${drawn.boxes.length} box${drawn.boxes.length === 1 ? '' : 'es'}, but nothing drawn inside them.${again}` : `Nothing drawn inside the boxes.${again}`);
+    if (only) setSheetStatus(`Nothing drawn in ${boxName(only)} yet. Draw in it, then stamp it again.`);
+    else setSheetStatus(drawn ? `Found ${drawn.boxes.length} box${drawn.boxes.length === 1 ? '' : 'es'}, but nothing drawn inside them.${again}` : `Nothing drawn inside the boxes.${again}`);
     return;
   }
   const found = !drawn ? '' : S.sheetBoxMode === 'mark' ? ` Read through your ${drawn.boxes.length} marked box${drawn.boxes.length === 1 ? '' : 'es'}.` : ` Found ${drawn.boxes.length} of ${boxes.length} drawn boxes.`;
-  const next = sheetByButton() ? 'Place the next sheet and press Submit.' : 'Take the sheet away for the next one.';
+  const next = only ? 'Stamp the next square.' : sheetByButton() ? 'Place the next sheet and press Submit.' : 'Take the sheet away for the next one.';
   // The 5th sheet already had its time: clear the wall before this one goes up
   if (sheet.clearTimer) doClear(true);
   sheet.n++;
   sheet.count++;
+  const head = only ? `${boxName(only)} is up (${sheet.count} of ${roundSize()} squares).`
+    : `Sheet ${sheet.count} of ${SHEETS_PER_ROUND} is up.${found}`;
   const room = Math.max(0, MAX_POINTS - pointCount);
   for (const [id, list] of per) {
     const p = parts.get(id);
@@ -2778,11 +2852,11 @@ function captureSheet(inkCount) {
     CH.postMessage({ type: 'sheet', group, box: id, rect });
     CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
   }
-  if (sheet.count >= SHEETS_PER_ROUND) {
+  if (sheet.count >= roundSize()) {
     sheet.clearTimer = setTimeout(() => { sheet.clearTimer = 0; doClear(true); }, S.sheetClearAfter * 1000);
-    setSheetStatus(`Sheet ${sheet.count} of ${SHEETS_PER_ROUND} is up.${found} The wall clears in ${S.sheetClearAfter} s. ${next}`);
+    setSheetStatus(`${head} The wall clears in ${S.sheetClearAfter} s. ${next}`);
   } else {
-    setSheetStatus(`Sheet ${sheet.count} of ${SHEETS_PER_ROUND} is up.${found} ${next}`);
+    setSheetStatus(`${head} ${next}`);
   }
 }
 
@@ -2916,6 +2990,285 @@ function findDrawnBoxes(mask, w, h, layout) {
   }
   edge = Math.min(edge, Math.round(Math.min(w, h) * 0.04));
   return { label, depth, edge, byLabel, boxes: found };
+}
+
+// ---------- The stamp ----------
+// A stamp with a pink star sticker on top. Pressing it on a square and lifting it sends that one square to
+// its wall box. The camera looks for the star (a small pink spot with white around it: the stamp's handle),
+// which skin, red stickers and drawings don't match. While the star stays put over a square, that square is
+// "pressed"; once the stamp is lifted away and the hand has gone, the square is read without anything on it.
+const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
+const STAMP_HOLD = 2000;  // ms the stamp stays on a square to count (counted down 2, 1 on screen)
+const STAMP_SETTLE = 350; // ms of calm over the square after the stamp has gone, before reading
+const STAMP_GIVEUP = 5000;
+const boxName = (id) => (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square';
+
+// The pink star in the camera frame, as { x, y } camera pixels, or null
+function findStampStar(fd) {
+  const W = fd.width, H = fd.height, d = fd.data;
+  const st = W > 800 ? 2 : 1;                       // look at about 640 pixels across
+  const gw = Math.floor(W / st), gh = Math.floor(H / st), n = gw * gh;
+  // Only around the paper (with a margin), when there is one
+  let gx0 = 0, gy0 = 0, gx1 = gw - 1, gy1 = gh - 1;
+  if (corners) {
+    const xs = corners.map((c) => c[0] * gw), ys = corners.map((c) => c[1] * gh);
+    const mx = (Math.max(...xs) - Math.min(...xs)) * 0.12, my = (Math.max(...ys) - Math.min(...ys)) * 0.12;
+    gx0 = Math.max(0, Math.floor(Math.min(...xs) - mx)); gx1 = Math.min(gw - 1, Math.ceil(Math.max(...xs) + mx));
+    gy0 = Math.max(0, Math.floor(Math.min(...ys) - my)); gy1 = Math.min(gh - 1, Math.ceil(Math.max(...ys) + my));
+  }
+  if (!stampBuf || stampBuf.length !== n) { stampBuf = new Uint8Array(n); stampLab = new Int32Array(n); }
+  const m = stampBuf, lab = stampLab;
+  m.fill(0); lab.fill(0);
+  const pix = (gx, gy) => ((gy * st) * W + gx * st) * 4;
+  for (let gy = gy0; gy <= gy1; gy++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2];
+      if (r < 150 || r < g || r < b) continue;
+      const mn = Math.min(g, b), s = (r - mn) / r;
+      // Pink: red the strongest, a soft saturation, and no orange lean (skin and the paper's shade lean orange)
+      if (s > 0.25 && s < 0.7 && g - b <= (r - mn) * 0.35) m[gy * gw + gx] = 1;
+    }
+  }
+  const isWhite = (gx, gy) => {
+    if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return 0;
+    const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
+    return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
+  };
+  const minN = Math.max(4, Math.round(n * 0.00002)), maxN = Math.round(n * 0.003);
+  let best = null, id = 0;
+  const stack = [];
+  for (let gy = gy0; gy <= gy1; gy++) {
+    for (let gx = gx0; gx <= gx1; gx++) {
+      const i0 = gy * gw + gx;
+      if (!m[i0] || lab[i0]) continue;
+      lab[i0] = ++id; stack.push(i0);
+      let cnt = 0, sx = 0, sy = 0, x0 = gx, x1 = gx, y0 = gy, y1 = gy;
+      while (stack.length) {
+        const k = stack.pop(), x = k % gw, y = (k / gw) | 0;
+        cnt++; sx += x; sy += y;
+        if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+        if (x > 0 && m[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack.push(k - 1); }
+        if (x < gw - 1 && m[k + 1] && !lab[k + 1]) { lab[k + 1] = id; stack.push(k + 1); }
+        if (y > 0 && m[k - gw] && !lab[k - gw]) { lab[k - gw] = id; stack.push(k - gw); }
+        if (y < gh - 1 && m[k + gw] && !lab[k + gw]) { lab[k + gw] = id; stack.push(k + gw); }
+      }
+      if (cnt < minN || cnt > maxN) continue;
+      const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
+      if (bw > bh * 2.2 || bh > bw * 2.2 || cnt < bw * bh * 0.3) continue;
+      // A white ring around it: the stamp's handle
+      const cx = sx / cnt, cy = sy / cnt, rr = Math.max(bw, bh) * 1.1 + 2;
+      let tot = 0, wh = 0;
+      for (let a = 0; a < 24; a++) {
+        const X = Math.round(cx + Math.cos(a * 0.2618) * rr), Y = Math.round(cy + Math.sin(a * 0.2618) * rr);
+        if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
+        tot++; wh += isWhite(X, Y);
+      }
+      const ring = tot ? wh / tot : 0;
+      if (ring < 0.6) continue;
+      if (!best || ring > best.ring) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st };
+    }
+  }
+  return best;
+}
+let stampBuf = null, stampLab = null;
+
+// Camera pixel -> fraction of the flattened sheet
+function camToSheet(pt) {
+  if (!corners) return null;
+  const h = solveHomography(quadPx(), [[0, 0], [1, 0], [1, 1], [0, 1]]);
+  if (!h) return null;
+  const dd = h[6] * pt.x + h[7] * pt.y + 1;
+  return { u: (h[0] * pt.x + h[1] * pt.y + h[2]) / dd, v: (h[3] * pt.x + h[4] * pt.y + h[5]) / dd };
+}
+
+// Each wall box's place on the sheet (fractions): as you marked it, or the template's
+const sheetQuads = () => (S.sheetBoxMode === 'mark' ? markedQuads()
+  : sheetLayout().boxes.map((b) => ({ id: b.id, quad: [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]] })));
+
+// Nothing moving over one box (and a little around it): the hand has left that square
+function boxCalm(id, still) {
+  const m = sheetQuads().find((q) => q.id === id);
+  if (!m) return false;
+  const pad = 0.03;
+  const u0 = Math.min(...m.quad.map((c) => c[0])) - pad, u1 = Math.max(...m.quad.map((c) => c[0])) + pad;
+  const v0 = Math.min(...m.quad.map((c) => c[1])) - pad, v1 = Math.max(...m.quad.map((c) => c[1])) + pad;
+  const bx0 = Math.max(0, Math.floor((u0 * rw) / MB)), bx1 = Math.min(mbw - 1, Math.floor((u1 * rw) / MB));
+  const by0 = Math.max(0, Math.floor((v0 * rh) / MB)), by1 = Math.min(mbh - 1, Math.floor((v1 * rh) / MB));
+  for (let by = by0; by <= by1; by++) for (let bx = bx0; bx <= bx1; bx++) if (!still[by * mbw + bx]) return false;
+  return true;
+}
+
+// Which wall box a point on the sheet is over (for the status line while pressing)
+function boxNear(at) {
+  if (!at) return null;
+  const inQuad = (q, u, v) => {
+    let inside = false;
+    for (let i = 0, j = 3; i < 4; j = i++) {
+      const [xi, yi] = q[i], [xj, yj] = q[j];
+      if ((yi > v) !== (yj > v) && u < ((xj - xi) * (v - yi)) / (yj - yi) + xi) inside = !inside;
+    }
+    return inside;
+  };
+  const quads = sheetQuads();
+  let best = null, bd = 0.12; // or the nearest, within 12% of the sheet
+  for (const m of quads) {
+    if (inQuad(m.quad, at.u, at.v)) return m.id;
+    const cx = m.quad.reduce((a, c) => a + c[0], 0) / 4, cy = m.quad.reduce((a, c) => a + c[1], 0) / 4;
+    const hw = Math.max(...m.quad.map((c) => Math.abs(c[0] - cx))), hh = Math.max(...m.quad.map((c) => Math.abs(c[1] - cy)));
+    const dist = Math.hypot(Math.max(0, Math.abs(at.u - cx) - hw), Math.max(0, Math.abs(at.v - cy) - hh));
+    if (dist < bd) { bd = dist; best = m.id; }
+  }
+  return best;
+}
+
+// The wall box a stamp landed on, using the boxes as read from this sheet
+function stampedBoxId(at, drawn, boxes) {
+  if (drawn) {
+    const px = Math.round(at.u * rw), py = Math.round(at.v * rh), R = Math.round(Math.max(rw, rh) * 0.1);
+    for (let r = 0; r <= R; r += 2) {          // the label under the star, or the nearest one around it
+      for (let a = 0; a < (r ? 16 : 1); a++) {
+        const x = px + Math.round(Math.cos(a * 0.3927) * r), y = py + Math.round(Math.sin(a * 0.3927) * r);
+        if (x < 0 || y < 0 || x >= rw || y >= rh) continue;
+        const b = drawn.byLabel.get(drawn.label[y * rw + x]);
+        if (b) return b.id;
+      }
+    }
+  }
+  return boxNear(at) || (boxes.length === 1 ? boxes[0].id : null);
+}
+
+function stampTick(now, inkCount) {
+  if (!corners || !(paperSeen || paperMode === 'locked') || !inkBuf) { stamp.state = 'idle'; stamp.seen = null; stamp.badge = null; setSheetStatus('Frame the sheet first: drag the corner dots onto it, then press Lock.'); return; }
+  const star = findStampStar(frameData);
+  const at = star ? camToSheet(star) : null;
+  const onSheet = at && at.u > -0.05 && at.u < 1.05 && at.v > -0.05 && at.v < 1.05;
+  stamp.seen = onSheet ? star : null;
+  if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
+  const still = stillnessMap();
+  const box = onSheet ? boxNear(at) : null;
+  const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Press the stamp on a square and hold it there.');
+  if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
+
+  // 1. Stamp down on a square: count down 2, 1
+  if (stamp.state === 'idle' || stamp.state === 'hover') {
+    if (!box) {
+      // A finger over the star for a moment doesn't cancel the countdown
+      if (stamp.state === 'hover' && now - (stamp.lastSeen || 0) < 400) return;
+      if (stamp.state === 'hover') stamp.badge = null;
+      stamp.state = 'idle';
+      if (!(sheet.justSent && now - sheet.justSent < 4000)) setSheetStatus(idleText());
+      return;
+    }
+    if (stamp.state !== 'hover' || box !== stamp.box) {
+      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
+    }
+    const left = STAMP_HOLD - (now - stamp.since);
+    if (left > 0) {
+      const n = Math.ceil(left / 1000);
+      stamp.badge = { box, text: String(n), progress: 1 - left / STAMP_HOLD };
+      setSheetStatus(`Stamp on ${boxName(box)}… ${n}`);
+      return;
+    }
+    stamp.state = 'pressed'; stamp.goneSince = 0;
+    stamp.badge = { box, text: 'Remove your hand', progress: 1 };
+    setSheetStatus(`${boxName(box)} is stamped. Remove your hand.`);
+    return;
+  }
+  // 2. Stamped: wait for the stamp to leave the camera's view
+  if (stamp.state === 'pressed') {
+    if (onSheet && (!box || box === stamp.box)) { stamp.goneSince = 0; return; } // still on (or near) its square
+    if (!stamp.goneSince) { stamp.goneSince = now; return; }
+    if (now - stamp.goneSince < 300) return; // a finger over the star for a moment isn't leaving
+    stamp.state = 'lifted'; stamp.liftedAt = now; stamp.since = 0;
+    stamp.badge = { box: stamp.box, text: 'Sending…', progress: 1 };
+    setSheetStatus(`Reading ${boxName(stamp.box)}…`);
+    return;
+  }
+  // 3. Gone: read the square once nothing moves over it, and send it
+  if (stamp.state === 'lifted') {
+    if (onSheet && box === stamp.box) { stamp.state = 'pressed'; stamp.goneSince = 0; stamp.badge = { box: stamp.box, text: 'Remove your hand', progress: 1 }; return; }
+    // Already on another square: this one has been left, so send it now and start counting the new one
+    if (box) {
+      captureSheet(inkCount, stamp.hold || stamp.at);
+      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box; stamp.badge = null;
+      return;
+    }
+    if (boxCalm(stamp.box, still)) { if (!stamp.since) stamp.since = now; }
+    else stamp.since = 0;
+    const ready = stamp.since && now - stamp.since > STAMP_SETTLE;
+    if (ready || now - stamp.liftedAt > STAMP_GIVEUP) {
+      stamp.state = 'idle';
+      if (!ready) { stamp.badge = null; setSheetStatus(`Couldn't get a clear look at ${boxName(stamp.box)}. Keep hands off the sheet and stamp it again.`); return; }
+      const before = sheet.count;
+      captureSheet(inkCount, stamp.hold || stamp.at);
+      stamp.badge = sheet.count > before ? { box: stamp.box, text: 'Sent', progress: 1, until: now + 1500 } : null;
+    }
+  }
+}
+
+// The stamp's badge on its box: a ring that fills over the 2 seconds, a star in the middle, and the
+// countdown (or what to do next) underneath. Drawn on the camera view and the flattened paper.
+function drawStampStar(c, x, y, r) {
+  c.beginPath();
+  for (let k = 0; k < 10; k++) {
+    const a = -Math.PI / 2 + (k * Math.PI) / 5, rr = k % 2 ? r * 0.45 : r;
+    const px = x + Math.cos(a) * rr, py = y + Math.sin(a) * rr;
+    k ? c.lineTo(px, py) : c.moveTo(px, py);
+  }
+  c.closePath();
+  c.fill();
+}
+function drawStampBadge(c, x, y, R, badge) {
+  const pink = '#ff5bd1';
+  c.save();
+  c.beginPath(); c.arc(x, y, R, 0, Math.PI * 2);
+  c.fillStyle = 'rgba(12, 12, 16, 0.72)'; c.fill();
+  c.lineWidth = Math.max(2, R * 0.12);
+  c.strokeStyle = 'rgba(255, 91, 209, 0.3)'; c.stroke();
+  c.beginPath(); c.arc(x, y, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, badge.progress));
+  c.strokeStyle = pink; c.stroke();
+  c.fillStyle = badge.text === 'Sent' ? '#5fd38d' : pink;
+  drawStampStar(c, x, y, R * 0.5);
+  // The number (or words) under the circle, on a dark pill
+  const big = badge.text.length <= 2;
+  const fs = Math.max(12, big ? R * 0.75 : R * 0.32);
+  c.font = `700 ${fs}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'middle';
+  const tw = c.measureText(badge.text).width, ph = fs * 1.4, py = y + R + ph * 0.7;
+  c.fillStyle = 'rgba(12, 12, 16, 0.85)';
+  c.beginPath();
+  if (c.roundRect) c.roundRect(x - tw / 2 - fs * 0.5, py - ph / 2, tw + fs, ph, ph / 2); else c.rect(x - tw / 2 - fs * 0.5, py - ph / 2, tw + fs, ph);
+  c.fill();
+  c.fillStyle = '#fff';
+  c.fillText(badge.text, x, py + 1);
+  c.restore();
+}
+// Where the stamped box is: its centre and size, in sheet fractions
+function stampBoxSpot(id) {
+  const m = sheetQuads().find((q) => q.id === id);
+  if (!m) return null;
+  const xs = m.quad.map((c) => c[0]), ys = m.quad.map((c) => c[1]);
+  return { u: xs.reduce((a, v) => a + v, 0) / 4, v: ys.reduce((a, v) => a + v, 0) / 4, w: Math.max(...xs) - Math.min(...xs), h: Math.max(...ys) - Math.min(...ys) };
+}
+function drawStampOnPaper() {
+  if (!stampMode() || !stamp.badge) return;
+  const sp = stampBoxSpot(stamp.badge.box);
+  if (!sp) return;
+  const R = Math.max(14, Math.min(sp.w * rw, sp.h * rh) * 0.22);
+  for (const c of [paperCtx, inkCtx]) drawStampBadge(c, sp.u * rw, sp.v * rh, R, stamp.badge);
+}
+function drawStampOnCamera(u) {
+  if (!stampMode() || !stamp.badge || !corners) return;
+  const sp = stampBoxSpot(stamp.badge.box);
+  if (!sp) return;
+  const h = solveHomography([[0, 0], [1, 0], [1, 1], [0, 1]], quadPx());
+  if (!h) return;
+  const at = (U, V) => { const d = h[6] * U + h[7] * V + 1; return [(h[0] * U + h[1] * V + h[2]) / d, (h[3] * U + h[4] * V + h[5]) / d]; };
+  const [x, y] = at(sp.u, sp.v);
+  const [ax] = at(sp.u - sp.w / 2, sp.v), [bx] = at(sp.u + sp.w / 2, sp.v);
+  const [, ay] = at(sp.u, sp.v - sp.h / 2), [, by] = at(sp.u, sp.v + sp.h / 2);
+  const R = Math.max(14 * u, Math.min(Math.abs(bx - ax), Math.abs(by - ay)) * 0.22);
+  drawStampBadge(camCtx, x, y, R, stamp.badge);
 }
 
 // Submit: read the sheet under the camera now

@@ -17,6 +17,10 @@ and the link between windows only work there. Use Chrome.
 Pick one under **Source → Input**:
 
 - **Paper + camera:** draw on real paper under a camera (described below).
+  **Using your phone as the camera:** on a Mac, an iPhone signed in to the same Apple ID, with Wi-Fi and
+  Bluetooth on, shows up as a camera (Continuity Camera). Webcam apps like Camo or DroidCam work too.
+  With **Camera** set to **Automatic**, the operator page uses the phone whenever it's connected, even if
+  it connects after the page is open. If you pick a camera yourself, the page remembers it.
 - **Draw on screen:** draw with a mouse, trackpad or stylus on the pad in the operator window.
   Pick a brush, colour and size; stylus pressure changes the size.
   Brushes: **Pen** (plain line), **Spray** (soft cloud of fine dots),
@@ -98,6 +102,24 @@ outline switches to **My shapes**.
 
 To keep the load down, this mode checks the camera about 12 times a second, and while a read sheet is still
 lying there it mostly only checks whether the paper is still there.
+
+
+### Stamping one square at a time
+
+Set **Read the sheet** to **When the stamp is held on a square**. The camera finds the stamp by the pink
+star sticker on top of its white handle. It ignores hands, skin and the red stickers.
+1. Hold the stamp on a square. A star badge appears on that box in the Camera and Paper views and counts
+   down **2, 1**.
+2. After 2 seconds the badge says **Remove your hand**.
+3. Once the stamp is out of the camera's view and nothing is moving over the square, that one square
+   goes to its wall box, in a random colour, and the badge says **Sent**.
+
+- Lifting the stamp before the countdown ends cancels it.
+- Moving the stamp straight to another square sends the first one and starts a new countdown.
+- Mark the boxes (**I'll mark them**) so the camera knows exactly where each square is.
+- The wall clears after as many squares as 5 full sheets (20 with four boxes).
+- **Submit** still reads the whole sheet at once.
+- If you swap the sticker, keep it pink on a white or light top, about the size of a fingertip.
 
 ## Photo submissions (phones)
 
