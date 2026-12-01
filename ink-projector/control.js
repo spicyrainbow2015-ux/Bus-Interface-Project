@@ -151,8 +151,18 @@ async function start() {
     running = true;
   } else if (isPad()) {
     running = true;
+  } else if (S.source === 'camera' && testMedia) {
+    // A test video or photo stands in for the camera (for trying things out without one)
+    if (testMedia.kind === 'video') {
+      video.srcObject = null;
+      if (video.src !== testMedia.url) video.src = testMedia.url;
+      video.loop = true; video.muted = true;
+      try { await video.play(); } catch (err) { showEmpty("Couldn't play that video: " + err.message); return; }
+    }
+    running = true;
   } else if (S.source === 'camera') {
     try {
+      if (video.src) { video.pause(); video.removeAttribute('src'); video.load(); }
       const id = await pickCamera();
       const want = (deviceId) => navigator.mediaDevices.getUserMedia({
         video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
@@ -239,6 +249,45 @@ $('selDevice').addEventListener('change', () => {
   try { camChosen ? localStorage.setItem(CAM_KEY, camChosen) : localStorage.removeItem(CAM_KEY); } catch {}
   if (S.source === 'camera') start();
 });
+// ---------- Test video or photo in place of the camera ----------
+let testMedia = null; // { kind: 'video' | 'image', url, img?, name }
+$('btnTestVideo').addEventListener('click', () => $('testFile').click());
+$('testFile').addEventListener('change', async (e) => {
+  const file = e.target.files[0];
+  e.target.value = '';
+  if (!file) return;
+  if (testMedia) URL.revokeObjectURL(testMedia.url);
+  const url = URL.createObjectURL(file);
+  if (file.type.startsWith('image/')) {
+    const img = new Image();
+    img.src = url;
+    try { await img.decode(); } catch { showEmpty("Couldn't open that photo."); return; }
+    testMedia = { kind: 'image', url, img, name: file.name };
+  } else testMedia = { kind: 'video', url, name: file.name };
+  updateTestUi();
+  start();
+});
+$('btnTestPause').addEventListener('click', () => {
+  if (!testMedia || testMedia.kind !== 'video') return;
+  if (video.paused) video.play(); else video.pause();
+  updateTestUi();
+});
+$('btnTestStop').addEventListener('click', () => {
+  if (testMedia) URL.revokeObjectURL(testMedia.url);
+  testMedia = null;
+  video.pause(); video.removeAttribute('src'); video.load();
+  updateTestUi();
+  start();
+});
+function updateTestUi() {
+  $('testCtl').hidden = !testMedia;
+  $('btnTestVideo').textContent = testMedia ? 'Pick another video or photo…' : 'Test with a video or photo…';
+  if (!testMedia) return;
+  $('testName').textContent = `Using ${testMedia.kind === 'video' ? 'the video' : 'the photo'} "${testMedia.name}" instead of the camera${testMedia.kind === 'video' ? ', on a loop' : ''}.`;
+  $('btnTestPause').hidden = testMedia.kind !== 'video';
+  $('btnTestPause').textContent = video.paused ? 'Play' : 'Pause';
+}
+
 $('fileInput').addEventListener('change', (e) => {
   const file = e.target.files[0];
   if (!file) return;
@@ -266,6 +315,9 @@ function grabFrame(now) {
     sw = sim.width; sh = sim.height; src = simCanvas;
     if (simCanvas.width !== sw) { simCanvas.width = sw; simCanvas.height = sh; }
     sim.draw(simCtx, now);
+  }
+  else if (S.source === 'camera' && testMedia && testMedia.kind === 'image') {
+    sw = testMedia.img.naturalWidth; sh = testMedia.img.naturalHeight; src = testMedia.img;
   }
   else if (S.source === 'camera') {
     if (video.readyState < 2 || !video.videoWidth) return false;

@@ -29,6 +29,11 @@ yourself, and the boxes are your mapped shapes. The older choices (photo submiss
 photo file, live capture, automatic reading, finding boxes, printed templates, building outlines) are
 hidden, and saved settings fall back to this setup.
 
+**Trying it without a camera:** with Input on **Paper + camera**, press **Test with a video or photo…**
+under Camera and pick a video (it loops) or a photo. It stands in for the camera, so you can frame the
+paper, mark the boxes and try the stamp. **Pause** freezes the video, and **Back to the camera** returns
+to the live camera.
+
 ## Ways to draw
 
 Pick one under **Source → Input**:

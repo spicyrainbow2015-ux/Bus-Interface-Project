@@ -276,3 +276,5 @@ button.reject { background: #4a1d20; border-color: #7a2c31; }
 .section-boxes .steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--text); }
 .section-boxes .steps b { color: #ff9be6; font-weight: 600; }
 .section-boxes #btnResetMarks { width: 100%; }
+.test-media { display: flex; flex-direction: column; gap: 8px; }
+.test-ctl { display: flex; flex-direction: column; gap: 6px; }

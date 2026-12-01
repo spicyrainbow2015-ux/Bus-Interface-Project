@@ -104,6 +104,17 @@
             <span>Camera</span>
             <select id="selDevice"><option value="">Automatic (your phone if connected)</option></select>
           </label>
+          <div class="test-media" data-for-source="camera">
+            <button id="btnTestVideo">Test with a video or photo…</button>
+            <input type="file" id="testFile" accept="video/*,image/*" hidden>
+            <div class="test-ctl" id="testCtl" hidden>
+              <p class="note" id="testName"></p>
+              <div class="btn-row">
+                <button id="btnTestPause">Pause</button>
+                <button id="btnTestStop">Back to the camera</button>
+              </div>
+            </div>
+          </div>
           <div class="fields-sub" id="sheetFields">
             <p class="note" id="stampNote">Hold the stamp on a square for 2 seconds. It counts down 2, 1 on that box, then says "Remove your hand". Once the stamp is out of view, that square goes to its wall box.</p>
             <p class="status-line" id="sheetStatus">Waiting for a sheet.</p>
@@ -309,6 +320,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=51"></script>
+  <script type="module" src="control.js?v=52"></script>
 </body>
 </html>
