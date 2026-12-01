@@ -138,6 +138,11 @@ doesn't need finding: the notes and drawn boxes are found in the view directly. 
 picture (the table, a sleeve, a cut-off note) and the sheet's own outline are ignored. To read only part of
 the view, drag the corner dots and press **Lock**. **Find the paper edge** finds the sheet as before.
 
+Under the camera, two views show the paper flow:
+- **Input: the boxes found:** what the camera sees, in its real shape, with each box's outline (drag to fix).
+- **Output: ink in your wall boxes:** each box's ink straightened into its wall box, laid out as the boxes
+  are mapped on the wall. This is what a stamp or Submit sends.
+
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 

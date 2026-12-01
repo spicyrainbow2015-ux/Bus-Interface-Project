@@ -278,3 +278,4 @@ button.reject { background: #4a1d20; border-color: #7a2c31; }
 .section-boxes #btnResetMarks { width: 100%; }
 .test-media { display: flex; flex-direction: column; gap: 8px; }
 .test-ctl { display: flex; flex-direction: column; gap: 6px; }
+.panel-head [hidden] { display: none; }

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=4">
+  <link rel="stylesheet" href="operator.css?v=5">
 </head>
 <body>
   <header class="top">
@@ -56,13 +56,13 @@
 
       <div class="row2" id="paperRow">
         <div class="panel">
-          <div class="panel-head"><h2>Paper, flattened</h2></div>
+          <div class="panel-head"><h2 id="inTitle">Input: the boxes found</h2><span class="hint" id="inHint">Drag an outline to fix it</span></div>
           <div class="stage dark"><canvas id="paper" width="480" height="340"></canvas></div>
         </div>
         <div class="panel">
           <div class="panel-head">
-            <h2>Ink detected</h2>
-            <span class="legend"><i class="sw sw-captured"></i>captured <i class="sw sw-settling"></i>settling</span>
+            <h2 id="outTitle">Output: ink in your wall boxes</h2>
+            <span class="legend" id="inkLegend"><i class="sw sw-captured"></i>captured <i class="sw sw-settling"></i>settling</span>
           </div>
           <div class="stage dark"><canvas id="ink" width="480" height="340"></canvas></div>
         </div>
@@ -129,7 +129,7 @@
         <div class="fields">
           <ol class="steps">
             <li>Point the camera at the sheet, with every box in view.</li>
-            <li>Boxes are found on their own: <b>sticky notes</b> of any colour, and boxes drawn in pen or pencil. Each gets a coloured outline in <b>Paper, flattened</b>, named after its wall box.</li>
+            <li>Boxes are found on their own: <b>sticky notes</b> of any colour, and boxes drawn in pen or pencil. Each gets a coloured outline in <b>Input</b>, named after its wall box. <b>Output</b> shows each box's ink straightened into its wall box.</li>
             <li>If one is off, drag its corner dots onto the box, or drag inside it to move it. Only what's inside the dashed line is read.</li>
           </ol>
           <div id="markFields">
@@ -320,6 +320,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=59"></script>
+  <script type="module" src="control.js?v=60"></script>
 </body>
 </html>

@@ -60,6 +60,7 @@ let frameData = null;
 let corners = null;            // normalized TL, TR, BR, BL in camera space
 let paperMode = 'auto';        // 'auto' | 'locked'
 const FULL_VIEW = [[0, 0], [1, 0], [1, 1], [0, 1]];
+const isFullView = () => !!corners && S.rotation % 4 === 0 && corners.every((c, k) => Math.abs(c[0] - FULL_VIEW[k][0]) + Math.abs(c[1] - FULL_VIEW[k][1]) < 0.001);
 if (Array.isArray(S.paperFrame) && S.paperFrame.length === 4) { corners = S.paperFrame.map(([x, y]) => [x, y]); paperMode = 'locked'; } // the frame you set
 // Paper + camera reads the whole camera view unless you frame the paper: the boxes (sticky notes, drawn
 // boxes) are found in it directly, so the sheet's own edge doesn't need finding
@@ -128,6 +129,10 @@ function updateSourceFields() {
   $('subsPanel').hidden = !photos;
   $('phonesPanel').hidden = S.source !== 'phones';
   $('boxesPanel').hidden = !sheetMode();
+  $('inTitle').textContent = sheetMode() ? 'Input: the boxes found' : 'Paper, flattened';
+  $('inHint').hidden = !sheetMode();
+  $('outTitle').textContent = sheetMode() ? 'Output: ink in your wall boxes' : 'Ink detected';
+  $('inkLegend').hidden = sheetMode();
   $('paperPanel').hidden = S.source !== 'camera';
   document.querySelectorAll('[data-for-source]').forEach((el) => { el.hidden = el.dataset.forSource !== S.source; });
   $('mapPanel').hidden = !(S.outlineOn && S.outlineSrc === 'shapes');
@@ -402,8 +407,10 @@ function rectSizeFor(q) {
   const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
   const across = (d(q[0], q[1]) + d(q[3], q[2])) / 2;
   const down = (d(q[0], q[3]) + d(q[1], q[2])) / 2;
-  const ratio = PAPER_RATIO[S.paper] || 1.4142;
+  // The whole camera view keeps the camera's own shape, so notes look as they really are
+  const ratio = isFullView() && frame.width ? frame.width / frame.height : PAPER_RATIO[S.paper] || 1.4142;
   const L = sheetMode() ? PHOTO_LONG_SIDE : LONG_SIDE; // a whole sheet of small boxes needs more detail
+  if (isFullView()) return ratio >= 1 ? [L, Math.round(L / ratio)] : [Math.round(L * ratio), L];
   if (ratio === 1) return [Math.round(L * 0.83), Math.round(L * 0.83)];
   return across >= down ? [L, Math.round(L / ratio)] : [Math.round(L / ratio), L];
 }
@@ -419,8 +426,8 @@ function ensureBuffers(w, h) {
   inkBuf = makeInkBuffers(w, h);
   hold = new Uint8Array(w * h);
   committed = new Uint8Array(w * h);
-  paperCv.width = inkCv.width = w;
-  paperCv.height = inkCv.height = h;
+  paperCv.width = w; paperCv.height = h;
+  if (!sheetMode()) { inkCv.width = w; inkCv.height = h; } // with sheets, it shows the wall boxes instead (drawBoxesOutput)
   if (building) sendOutline(); // its placement depends on the drawing area's shape
 }
 
@@ -589,6 +596,14 @@ function drawCamera() {
 
 function drawPaperAndInk() {
   paperCtx.putImageData(rect, 0, 0);
+  if (sheetMode()) {
+    // Input: the camera's picture with the boxes found on it. Output: each box's ink, straightened and
+    // laid into its wall box, as it will go to the wall.
+    drawMarkedBoxes();
+    drawStampOnPaper();
+    drawBoxesOutput();
+    return;
+  }
   const v = inkView.data, mask = inkBuf.mask, d = rect.data;
   const n = rw * rh;
   const muted = !!awaiting;
@@ -627,7 +642,7 @@ function updateStatus() {
   else if (S.source === 'draw') { pp.textContent = 'Drawing on screen'; pp.className = 'pill ok'; }
   else if (S.source === 'phones') { pp.textContent = 'Phones drawing live'; pp.className = 'pill ok'; }
   else if (!corners) { pp.textContent = 'Paper: searching…'; pp.className = 'pill warn'; }
-  else if (paperMode === 'locked' && corners.every((c, k) => Math.abs(c[0] - FULL_VIEW[k][0]) + Math.abs(c[1] - FULL_VIEW[k][1]) < 0.001)) { pp.textContent = 'Reading the whole camera view'; pp.className = 'pill ok'; }
+  else if (paperMode === 'locked' && isFullView()) { pp.textContent = 'Reading the whole camera view'; pp.className = 'pill ok'; }
   else if (paperMode === 'locked') { pp.textContent = autoLocked ? 'Paper: found & locked' : 'Paper: your frame (locked)'; pp.className = 'pill ok'; }
   else { pp.textContent = paperSeen ? 'Paper: found (auto)' : 'Paper: not visible'; pp.className = paperSeen ? 'pill ok' : 'pill warn'; }
 
@@ -3516,7 +3531,7 @@ function drawStampOnPaper() {
   const sp = stampBoxSpot(stamp.badge.box);
   if (!sp) return;
   const R = Math.max(14, Math.min(sp.w * rw, sp.h * rh) * 0.22);
-  for (const c of [paperCtx, inkCtx]) drawStampBadge(c, sp.u * rw, sp.v * rh, R, stamp.badge);
+  drawStampBadge(paperCtx, sp.u * rw, sp.v * rh, R, stamp.badge);
 }
 function drawStampOnCamera(u) {
   if (!stampMode() || !stamp.badge || !corners) return;
@@ -3543,6 +3558,78 @@ function submitSheet() {
   setTimeout(() => b.classList.remove('flash'), 180);
 }
 $('btnSubmitSheet').addEventListener('click', submitSheet);
+
+// ---------- Output view: the ink in your wall boxes ----------
+// Each wall box, where it's mapped on the wall, with the ink from its box on the sheet straightened into it
+// (the camera picture shows faintly underneath). The view is zoomed to the mapped boxes.
+let outView = null;
+function drawBoxesOutput() {
+  const shapes = S.shapes.filter((sh) => sh.quad);
+  const W = 480;
+  if (!shapes.length || !rw) { inkCtx.clearRect(0, 0, inkCv.width, inkCv.height); return; }
+  // The boxes' extent on the wall, with a margin, in projector pixels
+  const SW = screenSize.w, SH = screenSize.h;
+  const xs = shapes.flatMap((sh) => sh.quad.map((c) => c[0] * SW)), ys = shapes.flatMap((sh) => sh.quad.map((c) => c[1] * SH));
+  let x0 = Math.min(...xs), x1 = Math.max(...xs), y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const m = Math.max(x1 - x0, y1 - y0) * 0.06;
+  x0 -= m; x1 += m; y0 -= m; y1 += m;
+  const H = Math.max(60, Math.min(600, Math.round((W * (y1 - y0)) / Math.max(1, x1 - x0))));
+  if (inkCv.width !== W || inkCv.height !== H) { inkCv.width = W; inkCv.height = H; }
+  if (!outView || outView.width !== W || outView.height !== H) outView = new ImageData(W, H);
+  const o = outView.data;
+  for (let i = 0; i < o.length; i += 4) { o[i] = 10; o[i + 1] = 11; o[i + 2] = 14; o[i + 3] = 255; }
+  const k = W / (x1 - x0);
+  const toCv = ([fx, fy]) => [(fx * SW - x0) * k, (fy * SH - y0) * k];
+  const marks = new Map(markedQuads().map((mq) => [mq.id, mq.quad]));
+  const mask = inkBuf.mask, src = rect.data, a = MARK_INSET, span = 1 - 2 * MARK_INSET;
+  const outlines = [];
+  for (const sh of shapes) {
+    const Q = sh.quad.map(toCv);
+    const mq = marks.get(sh.id);
+    outlines.push({ sh, Q });
+    if (!mq) continue;
+    const toUnit = solveHomography(Q, [[0, 0], [1, 0], [1, 1], [0, 1]]);
+    const toSheet = solveHomography([[0, 0], [1, 0], [1, 1], [0, 1]], mq.map(([u, v]) => [u * rw, v * rh]));
+    if (!toUnit || !toSheet) continue;
+    const bx0 = Math.max(0, Math.floor(Math.min(...Q.map((c) => c[0])))), bx1 = Math.min(W - 1, Math.ceil(Math.max(...Q.map((c) => c[0]))));
+    const by0 = Math.max(0, Math.floor(Math.min(...Q.map((c) => c[1])))), by1 = Math.min(H - 1, Math.ceil(Math.max(...Q.map((c) => c[1]))));
+    for (let y = by0; y <= by1; y++) {
+      for (let x = bx0; x <= bx1; x++) {
+        const X = x + 0.5, Y = y + 0.5, d = toUnit[6] * X + toUnit[7] * Y + 1;
+        const tu = (toUnit[0] * X + toUnit[1] * Y + toUnit[2]) / d, tv = (toUnit[3] * X + toUnit[4] * Y + toUnit[5]) / d;
+        if (tu < 0 || tu > 1 || tv < 0 || tv > 1) continue;
+        const su = a + tu * span, sv = a + tv * span, e = toSheet[6] * su + toSheet[7] * sv + 1;
+        const sx = Math.round((toSheet[0] * su + toSheet[1] * sv + toSheet[2]) / e), sy = Math.round((toSheet[3] * su + toSheet[4] * sv + toSheet[5]) / e);
+        const j = (y * W + x) * 4;
+        if (sx < 0 || sy < 0 || sx >= rw || sy >= rh) { o[j] = o[j + 1] = o[j + 2] = 24; continue; }
+        const i = sy * rw + sx;
+        if (mask[i]) { o[j] = 255; o[j + 1] = 154; o[j + 2] = 46; }
+        else { const s4 = i * 4; o[j] = src[s4] * 0.3; o[j + 1] = src[s4 + 1] * 0.3; o[j + 2] = src[s4 + 2] * 0.3; }
+      }
+    }
+  }
+  inkCtx.putImageData(outView, 0, 0);
+  // Outlines and names, in each box's colour
+  inkCtx.font = '600 12px -apple-system, sans-serif';
+  outlines.forEach(({ sh, Q }) => {
+    const col = shapeColor(Math.max(0, S.shapes.indexOf(sh)));
+    inkCtx.strokeStyle = col; inkCtx.lineWidth = 1.5;
+    inkCtx.beginPath();
+    Q.forEach(([x, y], j) => (j ? inkCtx.lineTo(x, y) : inkCtx.moveTo(x, y)));
+    inkCtx.closePath(); inkCtx.stroke();
+    inkCtx.fillStyle = col;
+    inkCtx.fillText(sh.name || '', Q[0][0] + 5, Q[0][1] + 15);
+  });
+  // The stamp's badge on its wall box too
+  if (stampMode() && stamp.badge) {
+    const o2 = outlines.find((ol) => ol.sh.id === stamp.badge.box);
+    if (o2) {
+      const cx = o2.Q.reduce((t, c) => t + c[0], 0) / 4, cy = o2.Q.reduce((t, c) => t + c[1], 0) / 4;
+      const r = Math.max(12, Math.min(Math.max(...o2.Q.map((c) => c[0])) - Math.min(...o2.Q.map((c) => c[0])), Math.max(...o2.Q.map((c) => c[1])) - Math.min(...o2.Q.map((c) => c[1]))) * 0.2);
+      drawStampBadge(inkCtx, cx, cy, r, stamp.badge);
+    }
+  }
+}
 
 // ---------- Boxes you mark yourself ----------
 // Instead of finding drawn boxes, you drag each wall box's four corners onto its box on the sheet, in the
@@ -3587,7 +3674,7 @@ function markedBoxes() {
 
 let markDrag = null; // { id, corner (0-3, or -1 = whole box), last: [x, y] }
 function drawMarkedBoxes() {
-  for (const c of [paperCtx, inkCtx]) {
+  for (const c of [paperCtx]) {
     markedQuads().forEach((m, k) => {
       const i = S.shapes.findIndex((sh) => sh.id === m.id);
       const col = shapeColor(Math.max(0, i));
@@ -3635,7 +3722,7 @@ function inQuadPx(q, x, y) {
   }
   return inside;
 }
-for (const cv of [paperCv, inkCv]) {
+for (const cv of [paperCv]) {
   cv.addEventListener('pointerdown', (e) => {
     if (!sheetMode() || S.sheetBoxMode !== 'mark' || !rw) return;
     const [x, y, k] = paperPoint(e);
