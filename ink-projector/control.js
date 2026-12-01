@@ -165,10 +165,17 @@ async function start() {
       if (video.src) { video.pause(); video.removeAttribute('src'); video.load(); }
       const id = await pickCamera();
       const want = (deviceId) => navigator.mediaDevices.getUserMedia({
-        video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1280 }, height: { ideal: 720 } },
+        // Ask for the camera's whole picture: phones film 4:3, and asking for 16:9 crops the top and bottom off
+        // (it's scaled down for processing anyway)
+        video: { deviceId: deviceId ? { exact: deviceId } : undefined, width: { ideal: 1920 }, height: { ideal: 1440 } },
         audio: false,
       });
       try { stream = await want(id); } catch (e) { if (!id) throw e; stream = await want(''); } // the saved camera is gone: use the default
+      // Widest view the camera offers (some start zoomed in)
+      try {
+        const tr = stream.getVideoTracks()[0], cap = tr.getCapabilities ? tr.getCapabilities() : {};
+        if (cap.zoom && cap.zoom.min !== undefined) await tr.applyConstraints({ advanced: [{ zoom: cap.zoom.min }] });
+      } catch {}
       video.srcObject = stream;
       await video.play();
       running = true;
