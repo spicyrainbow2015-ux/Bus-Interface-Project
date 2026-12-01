@@ -126,6 +126,16 @@ To keep the load down, this mode checks the camera about 12 times a second, and 
 lying there it mostly only checks whether the paper is still there.
 
 
+### Sticky notes as boxes
+
+Coloured sticky notes (any colour) and boxes drawn in pen or pencil are found on their own once the
+paper is framed. Each one's border becomes a box outline, matched to the wall box in the same place on the
+sheet. Notes are told apart from the paper by colour, in the paper's own light. A hand is colourful too,
+but it isn't box-shaped, so it's left out. Lines drawn on a note don't count as boxes.
+
+The camera keeps looking about once a second until every box is found, or until you drag an outline
+yourself. **Place them for me** looks again.
+
 ### Stamping one square at a time
 
 Set **Read the sheet** to **When the stamp is held on a square**. The camera finds the stamp by the pink

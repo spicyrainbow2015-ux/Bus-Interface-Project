@@ -2992,7 +2992,9 @@ function findDrawnBoxes(mask, w, h, layout) {
   const boxes = blobs.filter((b) => {
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
     return b.area > n * 0.012 && bw > w * 0.06 && bh > h * 0.06 && b.area / (bw * bh) > 0.6;
-  }).sort((a, b) => b.area - a.area).slice(0, Math.max(1, layout.length));
+  }).sort((a, b) => b.area - a.area).slice(0, layout ? Math.max(1, layout.length) : 12);
+  // Just the boxes found, for combining with other finds (see placeBoxesForMe)
+  if (!layout) return boxes.map((b) => ({ quad: [b.tl, b.tr, b.br, b.bl].map(([x, y]) => [x, y]), cx: b.sx / b.area, cy: b.sy / b.area, area: b.area }));
   if (!boxes.length || !layout.length) return null;
   // 4. Match drawn boxes to wall boxes by position (each set scaled to its own extent)
   const norm = (pts) => {
@@ -3056,6 +3058,115 @@ function findDrawnBoxes(mask, w, h, layout) {
   }
   edge = Math.min(edge, Math.round(Math.min(w, h) * 0.04));
   return { label, depth, edge, byLabel, boxes: found };
+}
+
+
+// ---------- Sticky notes as boxes ----------
+// Coloured sticky notes (any colour) on the sheet are found by colour: anything clearly more colourful
+// than the paper, in the paper's own light. A note-sized, note-shaped patch is a box, and its four
+// corners are its border. Hands are colourful too but aren't box-shaped, so they're left out.
+function findStickyNotes(img, w, h) {
+  const d = img.data, n = w * h;
+  const cr = new Float32Array(n), cg = new Float32Array(n), sat = new Float32Array(n);
+  for (let i = 0, j = 0; i < n; i++, j += 4) {
+    const r = d[j], g = d[j + 1], b = d[j + 2], sum = r + g + b + 1, mx = Math.max(r, g, b), mn = Math.min(r, g, b);
+    cr[i] = r / sum; cg[i] = g / sum; sat[i] = mx ? (mx - mn) / mx : 0;
+  }
+  // The paper's colour: most of the sheet is paper, so take the middle value
+  const med = (a) => { const t = []; for (let i = 0; i < n; i += 7) t.push(a[i]); t.sort((x, y) => x - y); return t[t.length >> 1]; };
+  const pr = med(cr), pg = med(cg), ps = med(sat);
+  const m = new Uint8Array(n);
+  for (let i = 0; i < n; i++) if (sat[i] > ps + 0.15 && Math.hypot(cr[i] - pr, cg[i] - pg) > 0.06) m[i] = 1;
+  // Close the gaps left by pencil lines drawn on the note (dilate, then erode, 3 px)
+  const pass = (src, R, val) => {
+    const t = new Uint8Array(n), o = new Uint8Array(n);
+    for (let y = 0; y < h; y++) {
+      let c = 0;
+      for (let x = -R; x < w; x++) {
+        const a = x + R, z = x - R - 1;
+        if (a < w && src[y * w + a] === val) c++;
+        if (z >= 0 && src[y * w + z] === val) c--;
+        if (x >= 0) t[y * w + x] = c > 0 ? val : 1 - val;
+      }
+    }
+    for (let x = 0; x < w; x++) {
+      let c = 0;
+      for (let y = -R; y < h; y++) {
+        const a = y + R, z = y - R - 1;
+        if (a < h && t[a * w + x] === val) c++;
+        if (z >= 0 && t[z * w + x] === val) c--;
+        if (y >= 0) o[y * w + x] = c > 0 ? val : 1 - val;
+      }
+    }
+    return o;
+  };
+  const solid = pass(pass(m, 3, 1), 3, 0);
+  const lab = new Int32Array(n), q = new Int32Array(n), out = [];
+  let id = 0;
+  for (let s0 = 0; s0 < n; s0++) {
+    if (!solid[s0] || lab[s0]) continue;
+    lab[s0] = ++id;
+    let qh = 0, qt = 0;
+    q[qt++] = s0;
+    const b = { area: 0, sx: 0, sy: 0, x0: w, y0: h, x1: 0, y1: 0, tl: [0, 0, 1e9], tr: [0, 0, -1e9], br: [0, 0, -1e9], bl: [0, 0, 1e9] };
+    while (qh < qt) {
+      const i = q[qh++], x = i % w, y = (i / w) | 0;
+      b.area++; b.sx += x; b.sy += y;
+      if (x < b.x0) b.x0 = x; if (x > b.x1) b.x1 = x; if (y < b.y0) b.y0 = y; if (y > b.y1) b.y1 = y;
+      if (x + y < b.tl[2]) b.tl = [x, y, x + y];
+      if (x - y > b.tr[2]) b.tr = [x, y, x - y];
+      if (x + y > b.br[2]) b.br = [x, y, x + y];
+      if (x - y < b.bl[2]) b.bl = [x, y, x - y];
+      if (x > 0 && solid[i - 1] && !lab[i - 1]) { lab[i - 1] = id; q[qt++] = i - 1; }
+      if (x < w - 1 && solid[i + 1] && !lab[i + 1]) { lab[i + 1] = id; q[qt++] = i + 1; }
+      if (y > 0 && solid[i - w] && !lab[i - w]) { lab[i - w] = id; q[qt++] = i - w; }
+      if (y < h - 1 && solid[i + w] && !lab[i + w]) { lab[i + w] = id; q[qt++] = i + w; }
+    }
+    const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
+    if (b.area < n * 0.012 || b.area / (bw * bh) < 0.75 || bw > bh * 3 || bh > bw * 3) continue;
+    out.push({ quad: [b.tl, b.tr, b.br, b.bl].map(([x, y]) => [x, y]), cx: b.sx / b.area, cy: b.sy / b.area, area: b.area, bbox: [b.x0, b.y0, b.x1, b.y1] });
+  }
+  return out;
+}
+
+// Match found boxes (quads in sheet pixels) to the wall boxes by how they're arranged
+function matchToLayout(cands, layout) {
+  if (!cands.length || !layout.length) return [];
+  const norm = (pts) => {
+    const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+    const ax = Math.min(...xs), bx = Math.max(...xs), ay = Math.min(...ys), by = Math.max(...ys);
+    return pts.map(([x, y]) => [bx - ax > 1e-6 ? (x - ax) / (bx - ax) : 0.5, by - ay > 1e-6 ? (y - ay) / (by - ay) : 0.5]);
+  };
+  const all = cands.length === layout.length && cands.length > 1;
+  const dRaw = cands.map((c) => [c.cx / rw, c.cy / rh]), wRaw = layout.map((L) => [L.x + L.w / 2, L.y + L.h / 2]);
+  const dc = all ? norm(dRaw) : dRaw, wc = all ? norm(wRaw) : wRaw;
+  const pairs = [];
+  dc.forEach((a, i) => wc.forEach((c, j) => pairs.push([Math.hypot(a[0] - c[0], a[1] - c[1]), i, j])));
+  pairs.sort((a, b) => a[0] - b[0]);
+  const usedD = new Set(), usedW = new Set(), out = [];
+  for (const [, i, j] of pairs) {
+    if (usedD.has(i) || usedW.has(j)) continue;
+    usedD.add(i); usedW.add(j);
+    out.push({ id: layout[j].id, name: layout[j].name, quad: cands[i].quad, note: !!cands[i].note });
+  }
+  return out;
+}
+
+// Place them for me: sticky notes and drawn boxes on the sheet, matched to the wall boxes. Wall boxes
+// nothing was found for keep where they were.
+function placeBoxesForMe() {
+  if (!rw || !inkBuf || !rect) return null;
+  const { boxes } = sheetLayout();
+  const notes = findStickyNotes(rect, rw, rh).map((c) => ({ ...c, note: true }));
+  const inNote = (c) => notes.some((nt) => c.cx >= nt.bbox[0] && c.cx <= nt.bbox[2] && c.cy >= nt.bbox[1] && c.cy <= nt.bbox[3]);
+  const drawn = (findDrawnBoxes(inkBuf.mask, rw, rh, null) || []).filter((c) => !inNote(c)); // shapes drawn on a note aren't boxes
+  const cands = [...notes, ...drawn].sort((a, b) => b.area - a.area).slice(0, boxes.length);
+  const matched = matchToLayout(cands, boxes);
+  const prev = S.sheetBoxes || {};
+  S.sheetBoxes = { ...prev };
+  for (const m of matched) S.sheetBoxes[m.id] = m.quad.map(([x, y]) => [x / rw, y / rh]);
+  save();
+  return { notes: matched.filter((m) => m.note).length, drawn: matched.filter((m) => !m.note).length, total: boxes.length };
 }
 
 // ---------- The stamp ----------
@@ -3205,6 +3316,12 @@ function stampedBoxId(at, drawn, boxes) {
 
 function stampTick(now, inkCount) {
   if (!corners || !(paperSeen || paperMode === 'locked') || !inkBuf) { stamp.state = 'idle'; stamp.seen = null; stamp.badge = null; setSheetStatus('Frame the sheet first: drag the corner dots onto it, then press Lock.'); return; }
+  // No boxes lined up yet: look for sticky notes and drawn boxes on their own, about once a second
+  // (until every box is found, or you've dragged one yourself)
+  if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length && now - (stamp.autoAt || 0) > 1000 && !stamp.seen) {
+    stamp.autoAt = now;
+    placeBoxesForMe();
+  }
   const star = findStampStar(frameData);
   const at = star ? camToSheet(star) : null;
   const onSheet = at && at.u > -0.05 && at.u < 1.05 && at.v > -0.05 && at.v < 1.05;
@@ -3457,6 +3574,7 @@ for (const cv of [paperCv, inkCv]) {
     }
     if (!best) return;
     if (!S.sheetBoxes) S.sheetBoxes = {};
+    S.sheetBoxesByHand = true; // you've lined them up yourself: stop placing them automatically
     S.sheetBoxes[best.id] = marks.find((m) => m.id === best.id).quad.map(([qx, qy]) => [qx, qy]);
     markDrag = { ...best, last: [x / rw, y / rh] };
     try { cv.setPointerCapture(e.pointerId); } catch {}
@@ -3480,20 +3598,15 @@ for (const cv of [paperCv, inkCv]) {
   cv.addEventListener('pointercancel', up);
 }
 $('btnResetMarks').addEventListener('click', () => {
-  // Place the dots for you: on the boxes found on the sheet under the camera now, or else where the
-  // template puts them. Then drag them to fine-tune.
-  S.sheetBoxes = {};
-  let found = 0;
-  if (rw && inkBuf) {
-    const { boxes } = sheetLayout();
-    const d = findDrawnBoxes(inkBuf.mask, rw, rh, boxes);
-    if (d) for (const b of d.boxes) {
-      const L = boxes.find((x) => x.name === b.name);
-      if (L) { S.sheetBoxes[L.id] = b.quad.map(([x, y]) => [x / rw, y / rh]); found++; }
-    }
-  }
-  save();
-  setSheetStatus(found ? `Placed ${found} box${found === 1 ? '' : 'es'} on what was found. Drag the dots to fine-tune.` : "Couldn't find the boxes, so they start where the template puts them. Drag the dots onto your boxes.");
+  // Place the outlines for you: on the sticky notes and drawn boxes the camera sees now. Then drag to fine-tune.
+  S.sheetBoxesByHand = false;
+  const r = placeBoxesForMe();
+  if (!r) { setSheetStatus('Frame the paper first, then try again.'); return; }
+  const got = r.notes + r.drawn;
+  const parts = [r.notes && `${r.notes} sticky note${r.notes === 1 ? '' : 's'}`, r.drawn && `${r.drawn} drawn box${r.drawn === 1 ? '' : 'es'}`].filter(Boolean).join(' and ');
+  setSheetStatus(!got ? "Couldn't find any boxes. Keep hands off the sheet, or drag the outlines onto your boxes."
+    : got < r.total ? `Found ${parts}. Drag the other ${r.total - got === 1 ? 'outline' : 'outlines'} onto ${r.total - got === 1 ? 'its box' : 'their boxes'}.`
+    : `Found ${parts}. Drag the dots to fine-tune if needed.`);
   if (rw) drawPaperAndInk();
 });
 
