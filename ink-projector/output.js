@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 32; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 34; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -446,10 +446,57 @@ function render(t) {
     ctx.strokeRect(layout.ox * sx, layout.oy * sy, layout.w * sx, layout.h * sy);
     ctx.setLineDash([]);
   }
+  drawGhost(t);
   presentMapped();
 }
 
 let last = performance.now();
+
+// ---------- The stamp's ghost ----------
+// Once the stamp is inked, a faint ghost of its design follows the stamp over the boxes (with a soft trail
+// as it moves) and brightens through the one-second hold, showing where it will print. Drawn on the flat
+// picture, so it's warped into the mapped boxes like everything else.
+const ghost = { cv: null, rect: null, progress: 0, seen: -1, trail: [] };
+function setGhostDesign(pts) {
+  if (!pts || !pts.length) { ghost.cv = null; return; }
+  const N = 160, cv = document.createElement('canvas'); cv.width = cv.height = N;
+  const c = cv.getContext('2d');
+  for (let k = 0; k + 4 < pts.length; k += 5) {
+    const [r, g, b] = inkColor(pts[k + 2], pts[k + 3], pts[k + 4]); // 0..1
+    c.fillStyle = `rgb(${Math.round(r * 255)},${Math.round(g * 255)},${Math.round(b * 255)})`;
+    c.fillRect(pts[k] * (N - 4) + 2, pts[k + 1] * (N - 4) + 2, 2.2, 2.2);
+  }
+  ghost.cv = cv;
+}
+function drawGhost(t) {
+  if (!ghost.rect && !ghost.trail.length) return;
+  const cw = canvas.width, sx = cw / W, sy = canvas.height / H;
+  const toX = (x) => (layout.ox + x * layout.w) * sx, toY = (y) => (layout.oy + y * layout.h) * sy;
+  const fade = Math.max(0, 1 - (t - ghost.seen) / 0.5); // fades out half a second after the stamp is gone
+  ctx.save();
+  ctx.globalCompositeOperation = 'lighter';
+  // the trail: soft spots where the stamp has passed, fading over a second
+  ghost.trail = ghost.trail.filter((p) => t - p.t < 1.0);
+  for (const p of ghost.trail) {
+    const a = (1 - (t - p.t) / 1.0) * 0.1, r = p.r * layout.w * sx * 0.55;
+    const g = ctx.createRadialGradient(toX(p.x), toY(p.y), 0, toX(p.x), toY(p.y), r);
+    g.addColorStop(0, `rgba(255,240,220,${a})`); g.addColorStop(1, 'rgba(255,240,220,0)');
+    ctx.fillStyle = g; ctx.fillRect(toX(p.x) - r, toY(p.y) - r, 2 * r, 2 * r);
+  }
+  // the ghost of the design, brighter as the hold fills
+  if (ghost.rect && ghost.cv && fade > 0) {
+    const r = ghost.rect, x = toX(r.x), y = toY(r.y), w = r.w * layout.w * sx, h = r.h * layout.h * sy;
+    const a = (0.16 + 0.5 * ghost.progress) * fade;
+    ctx.globalAlpha = a * 0.8;
+    ctx.filter = `blur(${Math.max(2, Math.round(6 * cw / 1920))}px)`;
+    ctx.drawImage(ghost.cv, x, y, w, h);
+    ctx.filter = 'none';
+    ctx.globalAlpha = a;
+    ctx.drawImage(ghost.cv, x, y, w, h);
+  }
+  ctx.restore();
+  if (fade <= 0) ghost.rect = null;
+}
 function frame(now) {
   requestAnimationFrame(frame);
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -530,6 +577,18 @@ CH.onmessage = ({ data: m }) => {
     }
     Object.assign(S, m.settings);
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {}
+  } else if (m.type === 'stampDesign') {
+    setGhostDesign(m.pts);
+  } else if (m.type === 'stampGhost') {
+    const t = performance.now() / 1000;
+    if (m.rect) {
+      ghost.rect = m.rect; ghost.progress = m.progress || 0; ghost.seen = t;
+      const last = ghost.trail[ghost.trail.length - 1];
+      if (!last || Math.hypot(last.x - (m.rect.x + m.rect.w / 2), last.y - (m.rect.y + m.rect.h / 2)) > 0.004) {
+        ghost.trail.push({ x: m.rect.x + m.rect.w / 2, y: m.rect.y + m.rect.h / 2, r: Math.min(m.rect.w, m.rect.h / aspect) / 2, t });
+        if (ghost.trail.length > 40) ghost.trail.shift();
+      }
+    } else ghost.seen = Math.min(ghost.seen, t - 0.01);
   } else if (m.type === 'control-hello') {
     CH.postMessage({ type: 'hello', id: ID, preview: PREVIEW, ...sizeInfo() });
   }

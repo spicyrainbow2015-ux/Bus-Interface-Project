@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 32;
+const BUILD = 34;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -1138,7 +1138,7 @@ function sendSync(to) {
 CH.onmessage = ({ data: m }) => {
   if (!m) return;
   if ((m.type === 'hello' || m.type === 'ping') && !m.preview && m.sw && m.sh) noteScreen(m.sw, m.sh);
-  if (m.type === 'hello') { outputs.set(m.id, { preview: m.preview, last: performance.now() }); sendSync(m.id); sendOutline(m.id); sendHighlight(m.id); sendQr(m.id); }
+  if (m.type === 'hello') { outputs.set(m.id, { preview: m.preview, last: performance.now() }); sendSync(m.id); sendOutline(m.id); sendHighlight(m.id); sendQr(m.id); try { sendGhostDesign(); } catch {} }
   else if (m.type === 'ping') {
     if (!outputs.has(m.id)) { sendSync(m.id); sendOutline(m.id); sendHighlight(m.id); sendQr(m.id); }
     outputs.set(m.id, { preview: m.preview, last: performance.now() });
@@ -3282,8 +3282,23 @@ function findStickyNotes(img, w, h) {
   const solid = pass(pass(m, 3, 1), 3, 0);
   const lab = new Int32Array(n), q = new Int32Array(n), out = [];
   let id = 0;
+  // Each note grows only through its own colour: a shadow or a neighbouring note of another colour can't
+  // join two notes into one (notes laid close together used to merge). Gaps filled in above (pencil lines)
+  // still join, as long as the colour on the far side matches.
+  // (a small step from the neighbour, so shading across a curled note is fine, and not too far from where it started)
+  const same = (i, j, sr, sg) => !m[j] || ((!m[i] || Math.hypot(cr[j] - cr[i], cg[j] - cg[i]) < 0.03) && Math.hypot(cr[j] - sr, cg[j] - sg) < 0.075);
   for (let s0 = 0; s0 < n; s0++) {
-    if (!solid[s0] || lab[s0]) continue;
+    if (!solid[s0] || lab[s0] || !m[s0]) continue;
+    // the note's colour: the average around where it starts
+    let sr = 0, sg = 0, sn = 0;
+    const x0s = s0 % w, y0s = (s0 / w) | 0;
+    for (let dy = -2; dy <= 2; dy++) for (let dx = -2; dx <= 2; dx++) {
+      const xx = x0s + dx, yy = y0s + dy;
+      if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue;
+      const j = yy * w + xx;
+      if (m[j]) { sr += cr[j]; sg += cg[j]; sn++; }
+    }
+    sr /= sn; sg /= sn;
     lab[s0] = ++id;
     let qh = 0, qt = 0;
     q[qt++] = s0;
@@ -3296,13 +3311,18 @@ function findStickyNotes(img, w, h) {
       if (x - y > b.tr[2]) b.tr = [x, y, x - y];
       if (x + y > b.br[2]) b.br = [x, y, x + y];
       if (x - y < b.bl[2]) b.bl = [x, y, x - y];
-      if (x > 0 && solid[i - 1] && !lab[i - 1]) { lab[i - 1] = id; q[qt++] = i - 1; }
-      if (x < w - 1 && solid[i + 1] && !lab[i + 1]) { lab[i + 1] = id; q[qt++] = i + 1; }
-      if (y > 0 && solid[i - w] && !lab[i - w]) { lab[i - w] = id; q[qt++] = i - w; }
-      if (y < h - 1 && solid[i + w] && !lab[i + w]) { lab[i + w] = id; q[qt++] = i + w; }
+      if (x > 0 && solid[i - 1] && !lab[i - 1] && same(i, i - 1, sr, sg)) { lab[i - 1] = id; q[qt++] = i - 1; }
+      if (x < w - 1 && solid[i + 1] && !lab[i + 1] && same(i, i + 1, sr, sg)) { lab[i + 1] = id; q[qt++] = i + 1; }
+      if (y > 0 && solid[i - w] && !lab[i - w] && same(i, i - w, sr, sg)) { lab[i - w] = id; q[qt++] = i - w; }
+      if (y < h - 1 && solid[i + w] && !lab[i + w] && same(i, i + w, sr, sg)) { lab[i + w] = id; q[qt++] = i + w; }
     }
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
-    if (b.area < n * 0.012 || b.area > n * 0.3 || b.area / (bw * bh) < 0.75 || bw > bh * 3 || bh > bw * 3) continue;
+    // how much of its own four-cornered outline it fills (a tilted note doesn't fill its upright box)
+    const qd = [b.tl, b.tr, b.br, b.bl];
+    let qa = 0;
+    for (let k = 0; k < 4; k++) { const [x1, y1] = qd[k], [x2, y2] = qd[(k + 1) % 4]; qa += x1 * y2 - x2 * y1; }
+    qa = Math.abs(qa) / 2;
+    if (b.area < n * 0.012 || b.area > n * 0.3 || b.area / Math.max(1, qa) < 0.82 || b.area / (bw * bh) < 0.6 || bw > bh * 3 || bh > bw * 3) continue;
     // Running off the picture and big: the table or a sleeve (a note cut off at the edge still counts)
     if ((b.x0 <= 1 || b.y0 <= 1 || b.x1 >= w - 2 || b.y1 >= h - 2) && b.area > n * 0.12) continue;
     out.push({ quad: [b.tl, b.tr, b.br, b.bl].map(([x, y]) => [x, y]), cx: b.sx / b.area, cy: b.sy / b.area, area: b.area, bbox: [b.x0, b.y0, b.x1, b.y1] });
@@ -3623,7 +3643,7 @@ function stickerColor(white) {
   const cr = R / sum, cg = G / sum;
   // How close a pixel's colour must be: about half the way to the handle's colour (pale stickers get a
   // tight match, strong colours a looser one)
-  const tol = Math.min(0.06, Math.max(0.016, (contrast || 0.06) * 0.55)); // a strong colour (the red dot) can be matched loosely: nothing else is near it
+  const tol = Math.min(0.09, Math.max(0.016, (contrast || 0.06) * 0.55)); // a strong colour (the red dot) can be matched loosely: skin, the pink note and the orange stickers are far from it
   return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
@@ -3727,6 +3747,12 @@ function stampTick(now, inkCount) {
   if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
   updateCells(stamp.state !== 'idle' || !!raw);
   const box = onSheet ? boxNear(at) : null;
+  // the ghost follows every sighting (a moving hand isn't seen twice in the same spot); pressing still needs two
+  {
+    const rawAt = raw ? camToSheet(raw) : null;
+    const rawOn = rawAt && rawAt.u > -0.05 && rawAt.u < 1.05 && rawAt.v > -0.05 && rawAt.v < 1.05;
+    sendStampGhost(rawOn ? boxNear(rawAt) : null, rawOn ? rawAt : null, now);
+  }
   const idleText = () => (designMode()
     ? (!S.designChosen ? 'Draw your design on one box and stamp it first: that box becomes your design box.'
       : !stampDesign ? 'Draw a stamp design in the design box, then hold the stamp on it to ink it.' : `Stamp your design anywhere inside the four boxes${sheet.count ? ` (${sheet.count} of ${roundSize()} prints)` : ''}.`)
@@ -3842,6 +3868,7 @@ function inkDesign(now) {
   else { pts = []; for (let k = 0; k < unit.length; k += 2) pts.push(unit[k], unit[k + 1], R, G, B); }
   stampDesign = { pts, hex };
   drawDesignThumb();
+  sendGhostDesign();
   stamp.badge = { box: DESIGN_ID, text: 'Inked', progress: 1, until: now + 2000 };
   setSheetStatus('Your stamp is inked. Now stamp it anywhere inside the four boxes.');
   sheet.justSent = now;
@@ -3854,15 +3881,9 @@ function printDesign(now, boxId, at) {
     sheet.justSent = now;
     return;
   }
-  const m = markedQuads().find((q) => q.id === boxId), h = m && quadToUnit(m.quad);
-  const parts = new Map(mapParts().parts.map((p) => [p.id, p])), p = parts.get(boxId);
-  if (!h || !p || !at) return;
-  // Where in the box the stamp came down (0..1 across and down the box)
-  const X = at.u * rw, Y = at.v * rh, d = h[6] * X + h[7] * Y + 1;
-  const cu = Math.min(1, Math.max(0, (h[0] * X + h[1] * Y + h[2]) / d)), cv = Math.min(1, Math.max(0, (h[3] * X + h[4] * Y + h[5]) / d));
-  // The print: a square of "print size" × the box's width (in the box's real proportions), centred there
-  const sh = S.shapes.find((x) => x.id === boxId);
-  const aspect = (sh && sh.aspect) || 1, sw = S.printSize, shh = S.printSize * aspect;
+  const place = printPlace(boxId, at);
+  if (!place) return;
+  const { p, cu, cv, sw, shh } = place;
   if (sheet.clearTimer) doClear(true); // the last round had its time: start a fresh wall
   const room = Math.max(0, MAX_POINTS - pointCount), dp = stampDesign.pts, list = [];
   for (let k = 0; k < dp.length; k += 5) {
@@ -3916,6 +3937,41 @@ function chooseDesignBox(id) {
   if (rw) drawPaperAndInk();
 }
 
+// Where a print would go: the stamp's spot in its box (0..1 across and down) and the print's size there,
+// as a square of "print size" × the box's width (in the box's real proportions)
+function printPlace(boxId, at) {
+  const m = markedQuads().find((q) => q.id === boxId), h = m && quadToUnit(m.quad);
+  const p = mapParts().parts.find((x) => x.id === boxId);
+  if (!h || !p || !at) return null;
+  const X = at.u * rw, Y = at.v * rh, d = h[6] * X + h[7] * Y + 1;
+  const cu = Math.min(1, Math.max(0, (h[0] * X + h[1] * Y + h[2]) / d)), cv = Math.min(1, Math.max(0, (h[3] * X + h[4] * Y + h[5]) / d));
+  const sh = S.shapes.find((x) => x.id === boxId);
+  const aspect = (sh && sh.aspect) || 1, sw = S.printSize, shh = S.printSize * aspect;
+  return { p, cu, cv, sw, shh, rect: { x: p.x + (cu - sw / 2) * p.w, y: p.y + (cv - shh / 2) * p.h, w: sw * p.w, h: shh * p.h } };
+}
+
+// Once inked, the wall shows a faint ghost of the design wherever the stamp is over a box (and a soft trail
+// as it moves), brightening through the one-second hold, so visitors see where it will print
+let ghostShown = false;
+function sendStampGhost(box, at, now) {
+  const over = designMode() && stampDesign && box && box !== DESIGN_ID && at;
+  const place = over ? printPlace(box, at) : null;
+  if (!place) {
+    if (ghostShown) { CH.postMessage({ type: 'stampGhost', rect: null }); ghostShown = false; }
+    return;
+  }
+  const progress = stamp.state === 'hover' && stamp.box === box ? Math.min(1, (now - stamp.since) / STAMP_HOLD) : stamp.state === 'pressed' ? 1 : 0;
+  CH.postMessage({ type: 'stampGhost', rect: place.rect, progress });
+  ghostShown = true;
+}
+// The design, for the ghost (a lighter copy: a few thousand points is plenty)
+function sendGhostDesign() {
+  if (!stampDesign) return;
+  const d = stampDesign.pts, step = Math.max(1, Math.ceil(d.length / 5 / 4000)), out = [];
+  for (let k = 0; k < d.length; k += 5 * step) out.push(d[k], d[k + 1], d[k + 2], d[k + 3], d[k + 4]);
+  CH.postMessage({ type: 'stampDesign', pts: out });
+}
+
 function drawDesignThumb() {
   const c = $('designThumb'), x = c.getContext('2d'), W = c.width, H = c.height;
   x.fillStyle = '#0c0d10'; x.fillRect(0, 0, W, H);
@@ -3937,7 +3993,17 @@ function fullInk() {
 function sendStamped(now, inkCount) {
   if (designMode()) {
     stamp.cleanFor = stamp.calmFor = 0;
-    if (!S.designChosen) chooseDesignBox(stamp.box); // the first box stamped is the design box
+    if (!S.designChosen) {
+      // the first box stamped is the design box (once all five boxes have been found)
+      const want = sheetLayout().boxes.length + 1;
+      if (Object.keys(S.sheetBoxes || {}).length < want) {
+        stamp.badge = { box: stamp.box, text: 'Boxes not found yet', progress: 1, until: now + 2500, warn: true };
+        setSheetStatus(`Not all ${want} boxes are found yet. Keep hands off the sheet and press Find boxes again, then stamp your design box.`);
+        sheet.justSent = now;
+        return;
+      }
+      chooseDesignBox(stamp.box);
+    }
     if (stamp.box === DESIGN_ID) inkDesign(now); else printDesign(now, stamp.box, stamp.hold || stamp.at);
     return;
   }

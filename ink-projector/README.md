@@ -161,6 +161,9 @@ yourself. **Place them for me** looks again.
 3. Holding the stamp anywhere inside one of the four boxes prints the design on the wall at that spot in
    the matching wall box. **Print size** sets how big a print is, as a share of a box's width (a quarter
    to start). Prints stay inside their box.
+   Once the stamp is inked, the wall shows a faint ghost of the design wherever the stamp is over a box,
+   with a soft trail as it moves, brightening through the one-second hold, so you can see where it will
+   print before committing.
 4. Stamp as many times as you like; each print glows on its own clock. After 20 prints the wall clears
    (after **Clear the wall after a full round**). Ink a new design any time.
 
