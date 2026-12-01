@@ -28,6 +28,9 @@ const isPad = () => S.source === 'draw' || S.source === 'photos' || S.source ===
 const drawsLive = () => S.source === 'draw' || S.source === 'phones'; // strokes are drawn as they happen
 const sheetMode = () => !isPad() && S.camCapture === 'sheet'; // paper: capture the whole sheet once it's placed
 const MAX_POINTS = 140000;
+// The marker on the stamp's handle: a red dot by default (measured on the stamp), or a sticker you taught
+const RED_DOT = { color: [181, 55, 43], contrast: 0.3, white: [0.351, 0.342, 184] };
+const markerShape = () => (Array.isArray(S.stampColor) ? S.stampShape || 'star' : 'dot');
 
 let S = { ...DEFAULTS };
 try { Object.assign(S, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } catch {}
@@ -36,6 +39,9 @@ if (S.padBrush === 'dots') S.padBrush = 'spray'; // Dots brush was folded into S
 if (S.outlineSrc === 'boxes') S.outlineSrc = 'shapes'; // Two boxes became editable shapes
 // The operator page now offers three inputs, and paper always goes the sheet + stamp way, through the boxes
 // you mark, on your mapped shapes. Older saved choices fall back to that.
+if (!S.redDotIntroduced) { // the stamp's marker is now a red dot: forget a sticker taught before (once)
+  delete S.stampColor; delete S.stampContrast; delete S.stampWhite; delete S.stampShape; S.redDotIntroduced = true;
+}
 if (!['camera', 'phones', 'draw'].includes(S.source)) S.source = 'camera';
 Object.assign(S, { camCapture: 'sheet', sheetTrigger: 'stamp', sheetBoxMode: 'mark', outlineOn: true, outlineSrc: 'shapes', drawLimit: 'shape' });
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
@@ -806,11 +812,11 @@ $('btnTeachStar').addEventListener('click', () => {
   teachingSticker = !teachingSticker;
   $('btnTeachStar').classList.toggle('active', teachingSticker);
   $('btnTeachStar').textContent = teachingSticker ? 'Now click the sticker in the Camera view (or press again to cancel)' : 'Teach a new sticker';
-  if (teachingSticker) setSheetStatus('Hold the stamp under the camera and click the star sticker on top of it in the Camera view.');
+  if (teachingSticker) setSheetStatus('Hold the stamp under the camera and click the sticker on top of it in the Camera view.');
 });
 $('btnPinkStar').addEventListener('click', () => {
-  delete S.stampColor; delete S.stampContrast; delete S.stampWhite; save(); updateStickerUi();
-  setSheetStatus('Back to the original pink star.');
+  delete S.stampColor; delete S.stampContrast; delete S.stampWhite; delete S.stampShape; save(); updateStickerUi();
+  setSheetStatus('Back to the red dot.');
 });
 function teachSticker(e) {
   teachingSticker = false;
@@ -824,10 +830,15 @@ function teachSticker(e) {
     return;
   }
   const col = got.col;
-  S.stampColor = col; S.stampContrast = got.contrast; S.stampWhite = got.white; save(); updateStickerUi();
-  const found = findStampStar(frameData);
-  setSheetStatus(found ? 'Got it: the star is found. Hold the stamp on a square to try it.'
-    : "Saved the sticker's colour, but no star shape is found there yet. Make sure the whole sticker shows, flat on top, then hold the stamp on a square.");
+  S.stampColor = col; S.stampContrast = got.contrast; S.stampWhite = got.white;
+  // Its shape: whichever of a dot or a star is found there
+  S.stampShape = 'dot';
+  let found = findStampStar(frameData);
+  if (!found) { S.stampShape = 'star'; found = findStampStar(frameData); }
+  if (!found) S.stampShape = 'dot';
+  save(); updateStickerUi();
+  setSheetStatus(found ? `Got it: the ${S.stampShape} is found. Hold the stamp on a box to try it.`
+    : "Saved the sticker's colour, but it isn't found as a dot or a star yet. Make sure the whole sticker shows, flat on top, then hold the stamp on a box.");
 }
 // The sticker's colour from a click: compare the middle of the click with the ring around it (the
 // handle), and take the pixels that stand out from the handle most. Works for pale stickers too.
@@ -861,10 +872,11 @@ function learnSticker(fd, px, py) {
 }
 
 function updateStickerUi() {
-  const c = S.stampColor;
-  $('stickerSwatch').style.background = Array.isArray(c) ? `rgb(${c.join(',')})` : '#ff9bb5';
-  $('stickerName').textContent = Array.isArray(c) ? 'Your sticker' : 'Original pink star';
-  $('btnPinkStar').hidden = !Array.isArray(c);
+  const c = S.stampColor, taught = Array.isArray(c);
+  $('stickerSwatch').style.background = taught ? `rgb(${c.join(',')})` : `rgb(${RED_DOT.color.join(',')})`;
+  $('stickerSwatch').classList.toggle('dot', markerShape() === 'dot');
+  $('stickerName').textContent = taught ? `Your ${markerShape()}` : 'Red dot';
+  $('btnPinkStar').hidden = !taught;
 }
 updateStickerUi();
 
@@ -3391,7 +3403,7 @@ function findStampStar(fd) {
     ry0 = Math.max(0, Math.floor(Math.min(...ys) - my)); ry1 = Math.min(H - 1, Math.ceil(Math.max(...ys) + my));
   }
   const white = frameWhite(fd, rx0, ry0, rx1, ry1);
-  const learned = stickerColor(S.stampColor ? white : null);
+  const learned = stickerColor(white);
   const C = 3, cw = Math.floor((rx1 - rx0) / C) + 1, ch = Math.floor((ry1 - ry0) / C) + 1, cn = cw * ch;
   if (!coarseBuf || coarseBuf.length < cn) { coarseBuf = new Uint8Array(cn); coarseLab = new Int32Array(cn); }
   const cm = coarseBuf, cl = coarseLab;
@@ -3447,7 +3459,7 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
     const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
     if (!white) return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
     const s2 = r + g + b + 1;
-    return mx > white[2] * 0.55 && Math.hypot(r / s2 - white[0], g / s2 - white[1]) < 0.045 ? 1 : 0;
+    return mx > white[2] * 0.6 && Math.hypot(r / s2 - white[0], g / s2 - white[1]) < 0.05 ? 1 : 0;
   };
   const minN = Math.max(4, Math.round(n * 0.00002)), maxN = Math.round(n * 0.003);
   const paperW = corners ? Math.hypot((corners[1][0] - corners[0][0]) * gw, (corners[1][1] - corners[0][1]) * gh) : 0;
@@ -3483,7 +3495,9 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
       if (bw > bh * 2.8 || bh > bw * 2.8 || fill < 0.42 || fill > 0.85) continue;
       // Star-shaped: going round from its middle, the edge reaches out in about five points
       const shape = starShaped(blobPts, sx / cnt, sy / cnt);
-      if (!shape) continue; // big enough to judge and not a star: a fingertip, a dot, a stroke
+      // The marker's shape: a round dot, or a star. Big enough to judge and the other shape (or neither): skip
+      const wantDot = markerShape() === 'dot';
+      if (!shape || shape === (wantDot ? 'star' : 'round')) continue;
       // About the right size for the paper: a few percent of its width
       if (paperW && (Math.max(bw, bh) < Math.max(5, paperW * 0.006) || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
@@ -3507,12 +3521,12 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
         const x = blobPts[k], y = blobPts[k + 1], i = y * gw + x;
         if (x <= gx0 || x >= gx1 || y <= gy0 || y >= gy1) continue;
         if (lab[i - 1] === id && lab[i + 1] === id && lab[i - gw] === id && lab[i + gw] === id) continue; // inside, not on the edge
-        const j0 = pix(x, y), v0 = Math.max(d[j0], d[j0 + 1], d[j0 + 2]);
+        const j0 = pix(x, y), v0 = 0.3 * d[j0] + 0.59 * d[j0 + 1] + 0.11 * d[j0 + 2]; // lightness (a red dot is as bright in red as white is)
         let vmax = v0;
         for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
           const X = x + dx, Y = y + dy;
           if (X < 0 || Y < 0 || X >= gw || Y >= gh || lab[Y * gw + X] === id) continue;
-          const j = pix(X, Y); vmax = Math.max(vmax, d[j], d[j + 1], d[j + 2]);
+          const j = pix(X, Y); vmax = Math.max(vmax, 0.3 * d[j] + 0.59 * d[j + 1] + 0.11 * d[j + 2]);
         }
         eSum += vmax - v0; eN++;
       }
@@ -3537,7 +3551,7 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
         dark = Math.max(dark, tot ? dk / tot : 0);
       }
       if (dark < 0.08) continue;
-      const score = ring + Math.min(1, edge / 60) * 0.5 + (shape === 'star' ? 0.3 : 0) + dark * 1.5; // whitest surround, crispest edge, clearest star, most base
+      const score = ring + Math.min(1, edge / 60) * 0.5 + (shape !== 'small' ? 0.3 : 0) + dark * 1.5; // whitest surround, crispest edge, clearest shape, most base
       if (!best || score > best.score) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st, score };
     }
   }
@@ -3572,7 +3586,11 @@ function starShaped(pts, cx, cy) {
   for (let b = 0; b < B; b++) sm[b] = (r[(b + B - 1) % B] + 2 * r[b] + r[(b + 1) % B]) / 4;
   let mx = 0, mn = 1e9, mean = 0;
   for (let b = 0; b < B; b++) { mx = Math.max(mx, sm[b]); mn = Math.min(mn, sm[b]); mean += sm[b] / B; }
-  if (mx < mn * 1.3) return false; // round, like a fingertip or a dot
+  // How much of its outer circle it fills (after the stretch): a dot fills nearly all of it, a five-point
+  // star well under half. This holds at any size, where the outline's ups and downs get jagged when small.
+  const fillCircle = (n * k2) / (Math.PI * mx * mx);
+  if (fillCircle > 0.62 || mx < mn * 1.2) return 'round'; // round, like a dot (or a fingertip)
+  if (fillCircle > 0.5) return false; // in between: neither clearly
   let tips = 0;
   for (let b = 0; b < B; b++) {
     const v = sm[b];
@@ -3581,23 +3599,31 @@ function starShaped(pts, cx, cy) {
   return tips >= 4 && tips <= 7 ? 'star' : false;
 }
 
-// The sticker colour you taught by clicking it, as a matcher (null: use the original pink star)
+// The marker's colour (the red dot, or a sticker you taught), as a matcher
 let stickerCache = null;
 function stickerColor(white) {
-  const c = S.stampColor;
-  if (!Array.isArray(c)) return null;
-  const [R, G, B] = c, sum = R + G + B + 1, V0 = Math.max(R, G, B), sat = V0 ? (V0 - Math.min(R, G, B)) / V0 : 0;
-  let cr = R / sum, cg = G / sum, V = V0;
-  // The camera's colour balance and brightness drift (a big purple note in view tints everything): move the
-  // sticker's colour along with the picture's whites since it was taught
-  const w0 = S.stampWhite;
+  const taught = Array.isArray(S.stampColor);
+  const c = taught ? S.stampColor : RED_DOT.color;
+  const contrast = taught ? S.stampContrast : RED_DOT.contrast, w0 = taught ? S.stampWhite : RED_DOT.white;
+  // The camera's colour balance and brightness drift (warm or cool light, a big purple note in view): scale
+  // each of the sticker's colour channels the way the picture's whites have changed since it was taught,
+  // as the camera's white balance does
+  let [R, G, B] = c;
+  const V00 = Math.max(R, G, B);
+  let V = V00;
   if (white && Array.isArray(w0)) {
-    cr += white[0] - w0[0]; cg += white[1] - w0[1];
-    V = V0 * Math.min(1.6, Math.max(0.6, white[2] / Math.max(1, w0[2])));
+    const ref = [w0[0], w0[1], 1 - w0[0] - w0[1]], cur = [white[0], white[1], 1 - white[0] - white[1]];
+    const clampG = (x) => Math.min(1.6, Math.max(0.6, x));
+    R *= clampG(cur[0] / ref[0]); G *= clampG(cur[1] / ref[1]); B *= clampG(cur[2] / ref[2]);
+    const k = Math.min(1.6, Math.max(0.35, white[2] / Math.max(1, w0[2]))) * V00 / Math.max(1, Math.max(R, G, B));
+    R *= k; G *= k; B *= k;
+    V = Math.max(R, G, B);
   }
+  const sum = R + G + B + 1, sat = V ? (V - Math.min(R, G, B)) / V : 0;
+  const cr = R / sum, cg = G / sum;
   // How close a pixel's colour must be: about half the way to the handle's colour (pale stickers get a
   // tight match, strong colours a looser one)
-  const tol = Math.min(0.035, Math.max(0.016, (S.stampContrast || 0.06) * 0.55));
+  const tol = Math.min(0.06, Math.max(0.016, (contrast || 0.06) * 0.55)); // a strong colour (the red dot) can be matched loosely: nothing else is near it
   return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
@@ -3612,16 +3638,19 @@ function stickerColor(white) {
 // The picture's whites (paper and the stamp's handle): their colour balance and brightness, as
 // [red share, green share, brightness]
 function frameWhite(fd, x0 = 0, y0 = 0, x1 = fd.width - 1, y1 = fd.height - 1) {
-  const W = fd.width, d = fd.data, rs = [], gs = [], vs = [];
+  // The brightest of the plain (not strongly coloured) parts: paper and handle, whatever the light's colour
+  // or level. Warm light makes white look yellowish and dim light makes it grey, so neither is ruled out.
+  const W = fd.width, d = fd.data, px = [];
   for (let y = y0; y <= y1; y += 12) for (let x = x0; x <= x1; x += 12) {
     const j = (y * W + x) * 4, r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
-    if (mx < 130 || (mx - Math.min(r, g, b)) / mx > 0.25) continue;
-    const s2 = r + g + b + 1;
-    rs.push(r / s2); gs.push(g / s2); vs.push(mx);
+    if (mx < 40 || (mx - Math.min(r, g, b)) / mx > 0.38) continue;
+    px.push([r, g, b, mx]);
   }
-  if (rs.length < 30) return null;
+  if (px.length < 40) return null;
+  px.sort((p, q) => q[3] - p[3]);
+  const top = px.slice(0, Math.max(30, Math.round(px.length * 0.35)));
   const med = (a) => a.sort((p, q) => p - q)[a.length >> 1];
-  return [med(rs), med(gs), med(vs)];
+  return [med(top.map((p) => p[0] / (p[0] + p[1] + p[2] + 1))), med(top.map((p) => p[1] / (p[0] + p[1] + p[2] + 1))), med(top.map((p) => p[3]))];
 }
 
 // Camera pixel -> fraction of the flattened sheet

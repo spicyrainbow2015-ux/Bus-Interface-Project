@@ -187,20 +187,15 @@ waiting. Turn it off for the plain lines.
 
 ### Stamping one square at a time
 
-The stamp is always on with **Paper + camera**. The camera finds the stamp by the star sticker on top of
-its white handle. It looks for a star shape (an outline rising to about five points), in the sticker's
-colour, with white around it. Hands, skin and the other stickers don't match.
+The stamp is always on with **Paper + camera**. The camera finds the stamp by the **red dot** on top of
+its white handle. It has to be a round spot of that red, with a crisp edge, white nearly all round (the
+handle) and part of the stamp's black base further out; the red heart sticker on the base, skin, the pink
+note and shadows don't match. Its colour is matched against the picture's own whites, channel by channel
+like a camera's white balance, so warm, cool, dim or bright light doesn't throw it off.
 
-**What makes it reliable:** the star has to be star-shaped (a tilted stamp's squashed star is stretched
-back first; a star too small to count points is let through only with everything else clear), have a crisp
-edge (shadows and smudges fade out), sit on the white handle, and have the stamp's black base part of the
-way round further out. Its colour is
-matched against the picture's own whites, so a change in light, or a big purple note tinting the
-camera, doesn't throw it off.
-
-**New sticker:** any colourful star works. Press **Teach a new sticker**, hold the stamp under the camera,
+**New sticker:** any colourful dot or star works. Press **Teach a new sticker**, hold the stamp under the camera,
 and click the sticker in the Camera view. Its colour is saved, and **Stamp sticker** shows it. **Use the
-pink star** goes back to the original. Pale stickers work too (the colour is learned by how it differs from the
+red dot** goes back to the red dot. Pale stickers work too (the colour is learned by how it differs from the
 handle around it). Only white, grey or black stickers can't be told apart from the handle.
 1. Hold the stamp on a square. A star badge appears on that box in the Camera, Input and Output views,
    and its ring fills over **1 second**.

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=11">
+  <link rel="stylesheet" href="operator.css?v=12">
 </head>
 <body>
   <header class="top">
@@ -123,9 +123,9 @@
             </div>
             <div class="btn-row">
               <button id="btnTeachStar">Teach a new sticker</button>
-              <button id="btnPinkStar" hidden>Use the pink star</button>
+              <button id="btnPinkStar" hidden>Use the red dot</button>
             </div>
-            <p class="note">Any star sticker that isn't white, grey or black works, pale ones too. Press Teach, hold the stamp under the camera, then click right on the sticker in the Camera view.</p>
+            <p class="note">The stamp is found by the red dot on top of its handle. To use a different sticker (any colourful dot or star), press Teach, hold the stamp under the camera, and click right on the sticker in the Camera view.</p>
             <label class="field range">
               <span>Stamp sounds: pencil drawing, print peeling, magic on the wall <output data-for="stampSound" data-pct></output></span>
               <div class="sound-row"><input type="range" data-key="stampSound" min="0" max="1" step="0.05"><button id="btnTrySound">▶ Try it</button></div>
@@ -353,6 +353,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=98"></script>
+  <script type="module" src="control.js?v=102"></script>
 </body>
 </html>
