@@ -17,7 +17,7 @@ const DEFAULTS = {
   threshold: 0.38, hold: 0.4, margin: 0.03, density: 0.7, ignoreSkin: true, waitStill: true,
   colorMode: 'ink', motion: 0.5, wisps: 0.3, glow: 0.6, trails: 0.55, brightness: 0.8, pulse: 0.4,
   fade: 3, size: '1', showFrame: false, showQr: true, autoApprove: true, drawTime: 4, partFit: 'fill',
-  camCapture: 'live', sheetTexture: false, stampSound: 0.7, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
+  camCapture: 'live', sheetTexture: false, stampSound: 0.7, stampAction: 'design', printSize: 0.25, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
 };
 const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn'];
 const OUTLINE_KEYS = ['outlineOn', 'outlineSrc', 'outlineMode', 'outlineDetail'];
@@ -101,6 +101,7 @@ document.querySelectorAll('[data-key]').forEach((el) => {
     if (OUTPUT_KEYS.includes(key)) sendSettings();
     if (key === 'drawSound') brushSound.volume(S.drawSound);
     if (key === 'stampSound') stampSound.volume(S.stampSound);
+    if (key === 'stampAction') { updateSourceFields(); if (rw) drawPaperAndInk(); }
     if (key === 'source') { if (pointCount) doClear(true); updateSourceFields(); start(); afterOutlineChange(); photosModeChanged(); phonesModeChanged(); sheetModeChanged(); }
     if (key === 'camCapture') { if (pointCount) doClear(true); resetBuffers(); sheetModeChanged(); }
     if (key === 'sheetTrigger' || key === 'sheetBoxMode') { sheetModeChanged(); if (rw) drawPaperAndInk(); }
@@ -125,6 +126,7 @@ function updateSourceFields() {
   $('btnSubmitSheet').hidden = !sheetMode() || S.sheetTrigger === 'auto';
   $('markFields').hidden = !sheetMode() || S.sheetBoxMode !== 'mark';
   $('stampNote').hidden = !sheetMode() || S.sheetTrigger !== 'stamp';
+  $('designFields').hidden = !sheetMode() || S.stampAction !== 'design';
   $('camStage').hidden = draw;
   $('paperRow').hidden = draw;
   $('padStage').hidden = !draw;
@@ -2870,7 +2872,7 @@ const SHEET_COLORS = ['#ff4d6d', '#ff8a3d', '#ffd23f', '#4dff88', '#3dd6ff', '#5
 const SHEETS_PER_ROUND = 5;
 // With the stamp, each stamped square is one submission: the wall clears after as many squares as 5 full sheets
 const stampMode = () => sheetMode() && S.sheetTrigger === 'stamp';
-const roundSize = () => (stampMode() ? SHEETS_PER_ROUND * Math.max(1, sheetLayout().boxes.length) : SHEETS_PER_ROUND);
+const roundSize = () => (stampMode() ? SHEETS_PER_ROUND * Math.max(1, sheetLayout().boxes.length) : SHEETS_PER_ROUND); // 20 squares or prints with four boxes
 const unitWord = (n) => (stampMode() ? (n === 1 ? 'square' : 'squares') : n === 1 ? 'sheet' : 'sheets');
 const SHEET_SPREAD = [[0, 0], [0.6, 0.2], [-0.2, 0.6]]; // particles per ink pixel, offsets in sheet pixels
 const sheet = { state: 'empty', since: 0, count: 0, n: 0, clearTimer: 0, goneSince: 0, baseline: 0, lastColor: -1 };
@@ -3328,13 +3330,28 @@ function placeBoxesForMe() {
     return notes.some((nt) => nt.cx > Math.min(...xs) && nt.cx < Math.max(...xs) && nt.cy > Math.min(...ys) && nt.cy < Math.max(...ys));
   };
   const drawn = (findDrawnBoxes(inkBuf.mask, rw, rh, null) || []).filter((c) => !inNote(c) && !holdsNote(c) && c.area < rw * rh * 0.3);
-  const cands = [...notes, ...drawn].sort((a, b) => b.area - a.area).slice(0, boxes.length);
-  const matched = matchToLayout(cands, boxes);
+  const want = boxes.length + (designMode() ? 1 : 0);
+  const cands = [...notes, ...drawn].sort((a, b) => b.area - a.area).slice(0, want);
+  // With five boxes on the sheet, the four that sit like the wall boxes are the wall boxes; the one left over
+  // is the stamp's design box
+  let matched = matchToLayout(cands, boxes);
+  let leftover = null;
+  if (designMode() && cands.length > boxes.length) {
+    let bestSet = null;
+    for (let k = 0; k < cands.length; k++) { // leave each one out in turn; keep the arrangement that fits best
+      const rest = cands.filter((_, j) => j !== k), m = matchToLayout(rest, boxes);
+      const cost = m.reduce((a, mm) => { const c = rest.find((r) => r.quad === mm.quad), L = boxes.find((b) => b.id === mm.id); return a + Math.hypot(c.cx / rw - (L.x + L.w / 2), c.cy / rh - (L.y + L.h / 2)); }, 0);
+      const norm = (() => { const xs = rest.map((r) => r.cx), ys = rest.map((r) => r.cy); return Math.max(1, Math.max(...xs) - Math.min(...xs)) + Math.max(1, Math.max(...ys) - Math.min(...ys)); })();
+      if (!bestSet || cost / norm < bestSet.score) bestSet = { score: cost / norm, m, left: cands[k] };
+    }
+    matched = bestSet.m; leftover = bestSet.left;
+  }
   const prev = S.sheetBoxes || {};
   S.sheetBoxes = { ...prev };
   for (const m of matched) S.sheetBoxes[m.id] = m.quad.map(([x, y]) => [x / rw, y / rh]);
+  if (leftover) S.sheetBoxes[DESIGN_ID] = leftover.quad.map(([x, y]) => [x / rw, y / rh]);
   save();
-  return { notes: matched.filter((m) => m.note).length, drawn: matched.filter((m) => !m.note).length, total: boxes.length };
+  return { notes: matched.filter((m) => m.note).length + (leftover && leftover.note ? 1 : 0), drawn: matched.filter((m) => !m.note).length + (leftover && !leftover.note ? 1 : 0), total: want };
 }
 
 // ---------- The stamp ----------
@@ -3344,7 +3361,7 @@ function placeBoxesForMe() {
 // "pressed"; once the stamp is lifted away and the hand has gone, the square is read without anything on it.
 const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
 const STAMP_HOLD = 1000;  // ms the stamp stays on a square to count (the ring fills over it)
-const boxName = (id) => (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square';
+const boxName = (id) => (id === DESIGN_ID ? 'the design box' : (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square');
 
 // The pink star in the camera frame, as { x, y } camera pixels, or null
 // Is this pixel the sticker's colour? (a sticker you taught, or the original pink star)
@@ -3477,7 +3494,7 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
         }
         ring = Math.max(ring, tot ? wh / tot : 0);
       }
-      if (ring < 0.5) continue;
+      if (ring < 0.68) continue; // the star sits in the middle of the white handle: white nearly all round
       // A sticker has a crisp edge; a shadow or a smudge fades out. How much brighter it gets just outside
       // the blob's edge, on average
       let eSum = 0, eN = 0;
@@ -3660,7 +3677,7 @@ function stampTick(now, inkCount) {
   if (stamp.refind) { refindTick(now); return; }
   // No boxes lined up yet: look for sticky notes and drawn boxes on their own, about once a second
   // (until every box is found, or you've dragged one yourself)
-  if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length && now - (stamp.autoAt || 0) > 2500 && stamp.state === 'idle' && !stamp.seen) {
+  if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length + (designMode() ? 1 : 0) && now - (stamp.autoAt || 0) > 2500 && stamp.state === 'idle' && !stamp.seen) {
     stamp.autoAt = now;
     placeBoxesForMe();
   }
@@ -3676,7 +3693,9 @@ function stampTick(now, inkCount) {
   if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
   updateCells(stamp.state !== 'idle' || !!raw);
   const box = onSheet ? boxNear(at) : null;
-  const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
+  const idleText = () => (designMode()
+    ? (!stampDesign ? 'Draw a stamp design in the design box, then hold the stamp on it to ink it.' : `Stamp your design anywhere inside the four boxes${sheet.count ? ` (${sheet.count} of ${roundSize()} prints)` : ''}.`)
+    : sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
   if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
 
   // 1. Stamp down on a square: count down 2, 1
@@ -3746,6 +3765,109 @@ function stampTick(now, inkCount) {
   }
 }
 
+// ---------- Build your own stamp ----------
+// The design box holds the visitor's stamp design. Holding the stamp on it "inks" the stamp: the drawing is
+// read, trimmed to the drawing itself, and kept (in one random colour, with a brush texture if that's on).
+// Holding the stamp anywhere inside one of the four wall boxes then prints that design on the wall at that
+// exact spot, at the print size you set. Prints build up into a pattern; each glows on its own clock.
+let stampDesign = null; // { pts: [u, v, r, g, b, ...] in 0..1, hex }
+function quadToUnit(q) { return solveHomography(q.map(([x, y]) => [x * rw, y * rh]), [[0, 0], [1, 0], [1, 1], [0, 1]]); }
+
+function inkDesign(now) {
+  fullInk();
+  const m = markedQuads().find((q) => q.id === DESIGN_ID);
+  const h = m && quadToUnit(m.quad);
+  if (!h) return;
+  const qp = m.quad.map(([x, y]) => [x * rw, y * rh]), mask = inkBuf.mask, unit = [];
+  const x0 = Math.max(0, Math.floor(Math.min(...qp.map((c) => c[0])))), x1 = Math.min(rw - 1, Math.ceil(Math.max(...qp.map((c) => c[0]))));
+  const y0 = Math.max(0, Math.floor(Math.min(...qp.map((c) => c[1])))), y1 = Math.min(rh - 1, Math.ceil(Math.max(...qp.map((c) => c[1]))));
+  for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+    if (!mask[y * rw + x]) continue;
+    const X = x + 0.5, Y = y + 0.5, d = h[6] * X + h[7] * Y + 1;
+    const u = (h[0] * X + h[1] * Y + h[2]) / d, v = (h[3] * X + h[4] * Y + h[5]) / d;
+    if (u < MARK_INSET || u > 1 - MARK_INSET || v < MARK_INSET || v > 1 - MARK_INSET) continue;
+    unit.push(u, v);
+  }
+  if (unit.length / 2 < 20) {
+    stamp.badge = { box: DESIGN_ID, text: 'Nothing drawn here', progress: 1, until: now + 2500, warn: true };
+    setSheetStatus('Draw your stamp design in the design box first, then hold the stamp on it.');
+    return;
+  }
+  // Trim to the drawing and centre it, keeping its proportions (the print is a square that fits it)
+  let mnu = 1, mxu = 0, mnv = 1, mxv = 0;
+  for (let k = 0; k < unit.length; k += 2) { mnu = Math.min(mnu, unit[k]); mxu = Math.max(mxu, unit[k]); mnv = Math.min(mnv, unit[k + 1]); mxv = Math.max(mxv, unit[k + 1]); }
+  const sz = Math.max(mxu - mnu, mxv - mnv, 1e-3), cu = (mnu + mxu) / 2, cv = (mnv + mxv) / 2;
+  for (let k = 0; k < unit.length; k += 2) { unit[k] = (unit[k] - cu) / sz + 0.5; unit[k + 1] = (unit[k + 1] - cv) / sz + 0.5; }
+  let ci;
+  do { ci = Math.floor(Math.random() * SHEET_COLORS.length); } while (ci === sheet.lastColor && SHEET_COLORS.length > 1);
+  sheet.lastColor = ci;
+  const hex = SHEET_COLORS[ci], R = parseInt(hex.slice(1, 3), 16), G = parseInt(hex.slice(3, 5), 16), B = parseInt(hex.slice(5, 7), 16);
+  let pts;
+  if (S.sheetTexture) pts = texturize(unit, 1, hex).pts;
+  else { pts = []; for (let k = 0; k < unit.length; k += 2) pts.push(unit[k], unit[k + 1], R, G, B); }
+  stampDesign = { pts, hex };
+  drawDesignThumb();
+  stamp.badge = { box: DESIGN_ID, text: 'Inked', progress: 1, until: now + 2000 };
+  setSheetStatus('Your stamp is inked. Now stamp it anywhere inside the four boxes.');
+  sheet.justSent = now;
+}
+
+function printDesign(now, boxId, at) {
+  if (!stampDesign) {
+    stamp.badge = { box: boxId, text: 'Ink it first', progress: 1, until: now + 2500, warn: true };
+    setSheetStatus('Ink the stamp first: hold it on the design box, then stamp the boxes.');
+    sheet.justSent = now;
+    return;
+  }
+  const m = markedQuads().find((q) => q.id === boxId), h = m && quadToUnit(m.quad);
+  const parts = new Map(mapParts().parts.map((p) => [p.id, p])), p = parts.get(boxId);
+  if (!h || !p || !at) return;
+  // Where in the box the stamp came down (0..1 across and down the box)
+  const X = at.u * rw, Y = at.v * rh, d = h[6] * X + h[7] * Y + 1;
+  const cu = Math.min(1, Math.max(0, (h[0] * X + h[1] * Y + h[2]) / d)), cv = Math.min(1, Math.max(0, (h[3] * X + h[4] * Y + h[5]) / d));
+  // The print: a square of "print size" × the box's width (in the box's real proportions), centred there
+  const sh = S.shapes.find((x) => x.id === boxId);
+  const aspect = (sh && sh.aspect) || 1, sw = S.printSize, shh = S.printSize * aspect;
+  if (sheet.clearTimer) doClear(true); // the last round had its time: start a fresh wall
+  const room = Math.max(0, MAX_POINTS - pointCount), dp = stampDesign.pts, list = [];
+  for (let k = 0; k < dp.length; k += 5) {
+    const bu = cu + (dp[k] - 0.5) * sw, bv = cv + (dp[k + 1] - 0.5) * shh;
+    if (bu < 0 || bu > 1 || bv < 0 || bv > 1) continue; // stays inside its box
+    for (const [ox, oy] of [[0, 0], [0.35, 0.2]]) { // two particles per point: a fuller print
+      list.push(p.x + (bu + ox * 0.004 * sw) * p.w, p.y + (bv + oy * 0.004 * shh) * p.h, dp[k + 2], dp[k + 3], dp[k + 4]);
+    }
+  }
+  let arr = new Float32Array(list);
+  if (arr.length / 5 > room) arr = arr.slice(0, Math.floor(room) * 5);
+  if (!arr.length) return;
+  sheet.n++;
+  sheet.count++;
+  const group = `print:${sheet.n}`;
+  const rect = { x: p.x + (cu - sw / 2) * p.w, y: p.y + (cv - shh / 2) * p.h, w: sw * p.w, h: shh * p.h };
+  sheetChunks.set(group, { pts: arr, box: group, rect });
+  pointCount += arr.length / 5;
+  // each print is its own "box" for the glow, so every print stays lit and pulses on its own clock
+  CH.postMessage({ type: 'sheet', group, box: group, rect });
+  CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
+  stampSound.appear();
+  stamp.badge = { box: boxId, text: 'Printed', progress: 1, until: now + 1500 };
+  const total = roundSize();
+  if (sheet.count >= total) {
+    sheet.clearTimer = setTimeout(() => { sheet.clearTimer = 0; doClear(true); }, S.sheetClearAfter * 1000);
+    setSheetStatus(`Print ${sheet.count} of ${total}. The wall clears in ${S.sheetClearAfter} s.`);
+  } else setSheetStatus(`Print ${sheet.count} of ${total}. Stamp again anywhere, or ink a new design.`);
+  sheet.justSent = now;
+}
+
+function drawDesignThumb() {
+  const c = $('designThumb'), x = c.getContext('2d'), W = c.width, H = c.height;
+  x.fillStyle = '#0c0d10'; x.fillRect(0, 0, W, H);
+  if (!stampDesign) { x.fillStyle = '#5a5e68'; x.font = '12px -apple-system, sans-serif'; x.textAlign = 'center'; x.fillText('No design yet', W / 2, H / 2 + 4); return; }
+  const d = stampDesign.pts;
+  for (let k = 0; k < d.length; k += 5) { x.fillStyle = `rgb(${d[k + 2]},${d[k + 3]},${d[k + 4]})`; x.fillRect(4 + d[k] * (W - 8), 4 + d[k + 1] * (H - 8), 1.5, 1.5); }
+}
+drawDesignThumb();
+
 // The ink with the pencil pass too (for reading a square right now)
 function fullInk() {
   if (!inkBuf || !rect) return lastInkCount;
@@ -3756,6 +3878,7 @@ function fullInk() {
 
 // Read the stamped square and send it to the wall; the badge says how it went
 function sendStamped(now, inkCount) {
+  if (designMode()) { stamp.cleanFor = stamp.calmFor = 0; if (stamp.box === DESIGN_ID) inkDesign(now); else printDesign(now, stamp.box, stamp.hold || stamp.at); return; }
   const before = sheet.count, id = stamp.box;
   inkCount = fullInk();
   captureSheet(inkCount, stamp.hold || stamp.at);
@@ -3976,14 +4099,22 @@ function drawBoxesOutput() {
 // "Paper, flattened" view. They're saved (as fractions of the sheet) and every Submit reads through them.
 // A thin strip along the inside of each marked box is skipped, so the drawn box line isn't picked up.
 const MARK_INSET = 0.03;
+const designMode = () => sheetMode() && S.stampAction === 'design';
+const DESIGN_ID = 'design';
 function markedQuads() {
   const { boxes } = sheetLayout();
   const saved = S.sheetBoxes || {};
-  return boxes.map((b) => ({
+  const out = boxes.map((b) => ({
     id: b.id, name: b.name,
     quad: Array.isArray(saved[b.id]) && saved[b.id].length === 4 ? saved[b.id]
       : [[b.x, b.y], [b.x + b.w, b.y], [b.x + b.w, b.y + b.h], [b.x, b.y + b.h]], // start from the template's place
   }));
+  // Build your own stamp: one more box, where the stamp's design is drawn (it isn't on the wall)
+  if (designMode()) {
+    out.push({ id: DESIGN_ID, name: 'Stamp design', design: true,
+      quad: Array.isArray(saved[DESIGN_ID]) && saved[DESIGN_ID].length === 4 ? saved[DESIGN_ID] : [[0.03, 0.62], [0.2, 0.62], [0.2, 0.92], [0.03, 0.92]] });
+  }
+  return out;
 }
 // Same shape as findDrawnBoxes' result, so captureSheet reads them the same way
 function markedBoxes() {
@@ -4013,11 +4144,17 @@ function markedBoxes() {
 }
 
 let markDrag = null; // { id, corner (0-3, or -1 = whole box), last: [x, y] }
+let pickingDesign = false;
+$('btnPickDesign').addEventListener('click', () => {
+  pickingDesign = !pickingDesign;
+  $('btnPickDesign').classList.toggle('active', pickingDesign);
+  if (pickingDesign) setSheetStatus('Click the design box in the Input view.');
+});
 function drawMarkedBoxes() {
   for (const c of [paperCtx]) {
     markedQuads().forEach((m, k) => {
       const i = S.shapes.findIndex((sh) => sh.id === m.id);
-      const col = shapeColor(Math.max(0, i));
+      const col = m.design ? '#ffffff' : shapeColor(Math.max(0, i));
       const q = m.quad.map(([x, y]) => [x * rw, y * rh]);
       c.lineWidth = 2;
       c.strokeStyle = col;
@@ -4067,6 +4204,26 @@ for (const cv of [paperCv]) {
     if (!sheetMode() || S.sheetBoxMode !== 'mark' || !rw) return;
     const [x, y, k] = paperPoint(e);
     const marks = markedQuads();
+    if (pickingDesign) {
+      // The box clicked becomes the design box (and the one that was the design box takes its place)
+      const hit = [...marks].reverse().find((m) => inQuadPx(m.quad.map(([qx, qy]) => [qx * rw, qy * rh]), x, y));
+      pickingDesign = false;
+      $('btnPickDesign').classList.remove('active');
+      if (!hit) { setSheetStatus('No box there. Press Pick the design box and click inside one of the outlines.'); return; }
+      if (hit.id !== DESIGN_ID) {
+        const d = marks.find((m) => m.id === DESIGN_ID);
+        if (!S.sheetBoxes) S.sheetBoxes = {};
+        S.sheetBoxes[DESIGN_ID] = hit.quad.map(([qx, qy]) => [qx, qy]);
+        S.sheetBoxes[hit.id] = d.quad.map(([qx, qy]) => [qx, qy]);
+        S.sheetBoxesByHand = true;
+        save();
+      }
+      setSheetStatus('That box is now the design box.');
+      sheet.justSent = performance.now();
+      drawPaperAndInk();
+      e.preventDefault();
+      return;
+    }
     let best = null, bd = 14 / k; // corner hit radius: 14 screen px
     for (const m of marks) m.quad.forEach(([qx, qy], j) => {
       const d = Math.hypot(qx * rw - x, qy * rh - y);

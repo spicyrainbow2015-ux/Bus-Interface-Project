@@ -148,6 +148,23 @@ Under the camera, two views show the paper flow:
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 
+### Build your own stamp
+
+**What the stamp does** (under Source) picks how the stamp works. **Build your own stamp** (the default):
+1. The sheet has a fifth box, the **Stamp design** box (the white outline in Input), where a visitor draws
+   their stamp design. It's found with the other boxes, as the one that doesn't sit like the wall boxes;
+   if the wrong one is picked, press **Pick the design box** and click the right one in Input.
+2. Holding the stamp on the design box for a second inks it: the drawing is read, trimmed to the drawing,
+   and given one random colour (and a brush texture, if that's on). The preview next to the instructions
+   shows the design on the stamp now.
+3. Holding the stamp anywhere inside one of the four boxes prints the design on the wall at that spot in
+   the matching wall box. **Print size** sets how big a print is, as a share of a box's width (a quarter
+   to start). Prints stay inside their box.
+4. Stamp as many times as you like; each print glows on its own clock. After 20 prints the wall clears
+   (after **Clear the wall after a full round**). Ink a new design any time.
+
+**Send a square** is the earlier way: stamping a box sends the drawing in that box to its wall box.
+
 ### Stamp sounds
 
 The stamp sounds like printmaking. While it's held on a square (loading), a pencil draws continuously in

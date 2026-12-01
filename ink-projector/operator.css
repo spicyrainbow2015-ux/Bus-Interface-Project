@@ -284,3 +284,5 @@ button.reject { background: #4a1d20; border-color: #7a2c31; }
 .panel-head .head-btn { margin-left: 8px; padding: 4px 10px; font-size: 12px; min-height: 0; }
 .sound-row { display: flex; gap: 8px; align-items: center; } .sound-row input[type="range"] { flex: 1; min-width: 0; }
 .lab-link { color: #ff9be6; font-weight: 600; text-decoration: none; margin-right: 4px; }
+.design-row { display: flex; gap: 10px; align-items: flex-start; }
+#designThumb { width: 88px; height: 88px; flex: none; border-radius: 8px; background: #0c0d10; }
