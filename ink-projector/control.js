@@ -2,6 +2,7 @@ import { detectPaper, warpQuad, extractInk, addFaintLines, makeInkBuffers, outli
 import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
+import { texturize } from './texture.js?v=5';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -15,7 +16,7 @@ const DEFAULTS = {
   threshold: 0.38, hold: 0.4, margin: 0.03, density: 0.7, ignoreSkin: true, waitStill: true,
   colorMode: 'ink', motion: 0.5, wisps: 0.3, glow: 0.6, trails: 0.55, brightness: 0.8, pulse: 0.4,
   fade: 3, size: '1', showFrame: false, showQr: true, autoApprove: true, drawTime: 4, partFit: 'fill',
-  camCapture: 'live', sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
+  camCapture: 'live', sheetTexture: false, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
 };
 const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn'];
 const OUTLINE_KEYS = ['outlineOn', 'outlineSrc', 'outlineMode', 'outlineDetail'];
@@ -2869,6 +2870,9 @@ function captureSheet(inkCount, stampAt = null) {
   const R = parseInt(hex.slice(1, 3), 16), G = parseInt(hex.slice(3, 5), 16), B = parseInt(hex.slice(5, 7), 16);
   const inset = 0.02; // skip the box's own printed edge
   let total = 0;
+  // Brush textures: also keep each ink pixel's place in its box (0..1), to redraw as textured strokes
+  const tex = S.sheetTexture ? new Map() : null;
+  const keepUnit = (id, u, v) => { if (!tex.has(id)) tex.set(id, []); tex.get(id).push(u, v); };
   if (drawn) {
     // Ink inside each drawn box (not its outline), placed through the box's four corners
     for (let y = 0; y < rh; y++) {
@@ -2882,6 +2886,10 @@ function captureSheet(inkCount, stampAt = null) {
         const h = b.h;
         if (!per.has(b.id)) per.set(b.id, []);
         const out = per.get(b.id);
+        if (tex) {
+          const X = x + 0.5, Y = y + 0.5, dd = h[6] * X + h[7] * Y + 1;
+          keepUnit(b.id, Math.min(1, Math.max(0, (h[0] * X + h[1] * Y + h[2]) / dd)), Math.min(1, Math.max(0, (h[3] * X + h[4] * Y + h[5]) / dd)));
+        }
         // Three particles per ink pixel, a little apart: fuller, brighter lines (pencil is thin)
         for (const [ox, oy] of SHEET_SPREAD) {
           const X = x + 0.5 + ox, Y = y + 0.5 + oy, dd = h[6] * X + h[7] * Y + 1;
@@ -2906,6 +2914,7 @@ function captureSheet(inkCount, stampAt = null) {
         if (!p) break;
         if (!per.has(b.id)) per.set(b.id, []);
         const out = per.get(b.id);
+        if (tex) keepUnit(b.id, tu, tv);
         for (const [ox, oy] of SHEET_SPREAD) {
           const su = (u + ox / rw - b.x) / b.w, sv = (v + oy / rh - b.y) / b.h;
           out.push(p.x + Math.min(1, Math.max(0, su)) * p.w, p.y + Math.min(1, Math.max(0, sv)) * p.h, R, G, B);
@@ -2913,6 +2922,16 @@ function captureSheet(inkCount, stampAt = null) {
         total++;
         break;
       }
+    }
+  }
+  if (tex && total >= 20) {
+    for (const [id, unit] of tex) {
+      const p = parts.get(id), sh = S.shapes.find((x) => x.id === id);
+      if (!p) continue;
+      const { pts } = texturize(unit, (sh && sh.aspect) || p.w / p.h || 1, hex);
+      const list = [];
+      for (let k = 0; k < pts.length; k += 5) list.push(p.x + pts[k] * p.w, p.y + pts[k + 1] * p.h, pts[k + 2], pts[k + 3], pts[k + 4]);
+      if (list.length) per.set(id, list);
     }
   }
   sheet.state = sheetByButton() ? 'empty' : 'taken'; sheet.goneSince = 0; sheet.baseline = inkCount;

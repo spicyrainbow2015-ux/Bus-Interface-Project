@@ -146,6 +146,14 @@ Under the camera, two views show the paper flow:
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 
+### Brush textures
+
+The **Brush textures** switch (under Source, with Paper + camera) redraws each square sent to the wall with
+one of the phone's textured brushes, picked at random per square: spray, hatching, ripples, polka dots
+or triangles. The ink is thinned to its centre lines and traced into strokes, and those strokes are drawn
+with the brush in the sheet's colour. It's done once, when the square is sent, so it adds nothing while
+waiting. Turn it off for the plain lines.
+
 ### Stamping one square at a time
 
 The stamp is always on with **Paper + camera**. The camera finds the stamp by the pink
