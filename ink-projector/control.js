@@ -132,6 +132,7 @@ function updateSourceFields() {
   $('boxesPanel').hidden = !sheetMode();
   $('inTitle').textContent = sheetMode() ? 'Input: the boxes found' : 'Paper, flattened';
   $('inHint').hidden = !sheetMode();
+  $('btnRefind').hidden = !sheetMode();
   $('outTitle').textContent = sheetMode() ? 'Output: ink in your wall boxes' : 'Ink detected';
   $('inkLegend').hidden = sheetMode();
   $('paperPanel').hidden = S.source !== 'camera';
@@ -321,7 +322,35 @@ $('fileInput').addEventListener('change', (e) => {
   };
   img.src = URL.createObjectURL(file);
 });
-$('btnStart').addEventListener('click', start);
+$('btnStart').addEventListener('click', () => { start(); if (sheetMode()) refindBoxes(true); });
+
+// Find the boxes (sticky notes, drawn boxes) again, from scratch: your dragged outlines are replaced.
+// With "soon", it waits for the camera to give a fresh picture first.
+function refindBoxes(soon) {
+  S.sheetBoxesByHand = false;
+  S.sheetBoxes = null;
+  save();
+  stamp.state = 'idle'; stamp.badge = null;
+  // Done on the next few camera frames (after a restart the first frames can be dark)
+  stamp.refind = { until: performance.now() + (soon ? 4000 : 1500), best: -1 };
+  setSheetStatus(soon ? 'Restarting the camera and finding the boxes again…' : 'Finding the boxes again…');
+}
+// Called from stampTick while a re-find is running: keep the best result over a few frames
+function refindTick(now) {
+  const rf = stamp.refind;
+  const r = placeBoxesForMe();
+  const got = r ? r.notes + r.drawn : 0;
+  if (r && got > rf.best) { rf.best = got; rf.total = r.total; rf.boxes = S.sheetBoxes; }
+  else if (rf.boxes) { S.sheetBoxes = rf.boxes; save(); } // a worse frame doesn't undo a better one
+  if ((r && got === r.total) || now > rf.until) {
+    stamp.refind = null;
+    const total = rf.total || sheetLayout().boxes.length;
+    setSheetStatus(rf.best === total ? `Found all ${total} boxes.` : `Found ${Math.max(0, rf.best)} of ${total} boxes. Keep hands off the sheet and press Find boxes again, or drag the missing outlines onto their boxes.`);
+    sheet.justSent = now; // keep that message up for a moment
+  }
+  if (rw) drawPaperAndInk();
+}
+$('btnRefind').addEventListener('click', () => refindBoxes(false));
 
 function showEmpty(msg) {
   const el = $('camEmpty');
@@ -775,7 +804,7 @@ $('btnTeachStar').addEventListener('click', () => {
   if (teachingSticker) setSheetStatus('Hold the stamp under the camera and click the star sticker on top of it in the Camera view.');
 });
 $('btnPinkStar').addEventListener('click', () => {
-  delete S.stampColor; delete S.stampContrast; save(); updateStickerUi();
+  delete S.stampColor; delete S.stampContrast; delete S.stampWhite; save(); updateStickerUi();
   setSheetStatus('Back to the original pink star.');
 });
 function teachSticker(e) {
@@ -790,7 +819,7 @@ function teachSticker(e) {
     return;
   }
   const col = got.col;
-  S.stampColor = col; S.stampContrast = got.contrast; save(); updateStickerUi();
+  S.stampColor = col; S.stampContrast = got.contrast; S.stampWhite = got.white; save(); updateStickerUi();
   const found = findStampStar(frameData);
   setSheetStatus(found ? 'Got it: the star is found. Hold the stamp on a square to try it.'
     : "Saved the sticker's colour, but no star shape is found there yet. Make sure the whole sticker shows, flat on top, then hold the stamp on a square.");
@@ -817,7 +846,7 @@ function learnSticker(fd, px, py) {
   const col = [med(top, 0), med(top, 1), med(top, 2)], cc = chroma(col);
   const contrast = Math.hypot(cc[0] - bgc[0], cc[1] - bgc[1]);
   if (contrast < 0.018) return null;
-  return { col, contrast, bg };
+  return { col, contrast, bg, white: frameWhite(fd) };
 }
 
 function updateStickerUi() {
@@ -3323,7 +3352,8 @@ function findStampStar(fd) {
     rx0 = Math.max(0, Math.floor(Math.min(...xs) - mx)); rx1 = Math.min(W - 1, Math.ceil(Math.max(...xs) + mx));
     ry0 = Math.max(0, Math.floor(Math.min(...ys) - my)); ry1 = Math.min(H - 1, Math.ceil(Math.max(...ys) + my));
   }
-  const learned = stickerColor();
+  const white = frameWhite(fd, rx0, ry0, rx1, ry1);
+  const learned = stickerColor(S.stampColor ? white : null);
   const C = 3, cw = Math.floor((rx1 - rx0) / C) + 1, ch = Math.floor((ry1 - ry0) / C) + 1, cn = cw * ch;
   if (!coarseBuf || coarseBuf.length < cn) { coarseBuf = new Uint8Array(cn); coarseLab = new Int32Array(cn); }
   const cm = coarseBuf, cl = coarseLab;
@@ -3355,7 +3385,7 @@ function findStampStar(fd) {
   wins.sort((p, q) => q.cnt - p.cnt);
   let best = null;
   for (const w of wins.slice(0, 16)) {
-    const r = starIn(fd, learned, Math.max(0, w.x0), Math.max(0, w.y0), Math.min(W - 1, w.x1), Math.min(H - 1, w.y1));
+    const r = starIn(fd, learned, white, Math.max(0, w.x0), Math.max(0, w.y0), Math.min(W - 1, w.x1), Math.min(H - 1, w.y1));
     if (r && (!best || r.score > best.score)) best = r;
   }
   return best;
@@ -3363,7 +3393,7 @@ function findStampStar(fd) {
 let coarseBuf = null, coarseLab = null;
 
 // The close look, in one window of the picture
-function starIn(fd, learned, gx0, gy0, gx1, gy1) {
+function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
   const W = fd.width, H = fd.height, d = fd.data;
   const st = 1, gw = W, gh = H, n = W * H;
   if (!stampBuf || stampBuf.length !== n) { stampBuf = new Uint8Array(n); stampLab = new Int32Array(n); }
@@ -3373,10 +3403,13 @@ function starIn(fd, learned, gx0, gy0, gx1, gy1) {
     const j = pix(gx, gy), i = gy * gw + gx;
     m[i] = stickerPixel(learned, d[j], d[j + 1], d[j + 2]) ? 1 : 0; lab[i] = 0;
   }
+  // The handle around the star: white, as the picture's whites look now (warm or cool light, bright or dim)
   const isWhite = (gx, gy) => {
     if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return 0;
     const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
-    return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
+    if (!white) return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
+    const s2 = r + g + b + 1;
+    return mx > white[2] * 0.55 && Math.hypot(r / s2 - white[0], g / s2 - white[1]) < 0.045 ? 1 : 0;
   };
   const minN = Math.max(4, Math.round(n * 0.00002)), maxN = Math.round(n * 0.003);
   const paperW = corners ? Math.hypot((corners[1][0] - corners[0][0]) * gw, (corners[1][1] - corners[0][1]) * gh) : 0;
@@ -3408,23 +3441,46 @@ function starIn(fd, learned, gx0, gy0, gx1, gy1) {
       // only part of its bounding box (a fingertip or nail fills more)
       if (!learned && (lean / cnt > 0.19 || bright / cnt < 178)) continue;
       const fill = cnt / (bw * bh);
-      if (bw > bh * 2 || bh > bw * 2 || fill < 0.35 || fill > 0.8) continue;
+      // Solid (a drawn outline, like a pencil heart, is hollow) and not too long (a tilted star looks squashed)
+      if (bw > bh * 2.8 || bh > bw * 2.8 || fill < 0.42 || fill > 0.85) continue;
       // Star-shaped: going round from its middle, the edge reaches out in about five points
       const shape = starShaped(blobPts, sx / cnt, sy / cnt);
-      if (!shape) continue;
+      if (shape !== 'star') continue; // too small to see five points, or not a star: a smudge, a dot, a fingertip
       // About the right size for the paper: a few percent of its width
       if (paperW && (Math.max(bw, bh) < paperW * 0.012 || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
+      // (checked just outside the star and a little further out; a tilted handle shows less on one side)
       const cx = sx / cnt, cy = sy / cnt, rr = Math.max(bw, bh) * 1.1 + 2;
-      let tot = 0, wh = 0;
-      for (let a = 0; a < 24; a++) {
-        const X = Math.round(cx + Math.cos(a * 0.2618) * rr), Y = Math.round(cy + Math.sin(a * 0.2618) * rr);
-        if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
-        tot++; wh += isWhite(X, Y);
+      let ring = 0;
+      for (const f of [0.8, 1, 1.3]) {
+        let tot = 0, wh = 0;
+        for (let a = 0; a < 24; a++) {
+          const X = Math.round(cx + Math.cos(a * 0.2618) * rr * f), Y = Math.round(cy + Math.sin(a * 0.2618) * rr * f);
+          if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
+          tot++; wh += isWhite(X, Y);
+        }
+        ring = Math.max(ring, tot ? wh / tot : 0);
       }
-      const ring = tot ? wh / tot : 0;
-      if (ring < 0.55) continue;
-      const score = ring + (shape === 'star' ? 0.5 : 0); // a clearly star-shaped blob beats a blurry dot
+      if (ring < 0.5) continue;
+      // A sticker has a crisp edge; a shadow or a smudge fades out. How much brighter it gets just outside
+      // the blob's edge, on average
+      let eSum = 0, eN = 0;
+      for (let k = 0; k < blobPts.length; k += 6) {
+        const x = blobPts[k], y = blobPts[k + 1], i = y * gw + x;
+        if (x <= gx0 || x >= gx1 || y <= gy0 || y >= gy1) continue;
+        if (lab[i - 1] === id && lab[i + 1] === id && lab[i - gw] === id && lab[i + gw] === id) continue; // inside, not on the edge
+        const j0 = pix(x, y), v0 = Math.max(d[j0], d[j0 + 1], d[j0 + 2]);
+        let vmax = v0;
+        for (let dy = -3; dy <= 3; dy += 3) for (let dx = -3; dx <= 3; dx += 3) {
+          const X = x + dx, Y = y + dy;
+          if (X < 0 || Y < 0 || X >= gw || Y >= gh || lab[Y * gw + X] === id) continue;
+          const j = pix(X, Y); vmax = Math.max(vmax, d[j], d[j + 1], d[j + 2]);
+        }
+        eSum += vmax - v0; eN++;
+      }
+      const edge = eN ? eSum / eN : 0;
+      if (edge < (white ? white[2] : 200) * 0.08) continue; // soft edge: a shadow, not a sticker
+      const score = ring + Math.min(1, edge / 60) * 0.5; // the whitest surround and crispest edge wins
       if (!best || score > best.score) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st, score };
     }
   }
@@ -3439,9 +3495,19 @@ const blobPts = [];
 function starShaped(pts, cx, cy) {
   const n = pts.length / 2;
   if (n < 45) return 'small';
+  // A tilted stamp shows the star squashed: stretch it back to round first (by its spread in each direction)
+  let sxx = 0, syy = 0, sxy = 0;
+  for (let k = 0; k < pts.length; k += 2) { const dx = pts[k] - cx, dy = pts[k + 1] - cy; sxx += dx * dx; syy += dy * dy; sxy += dx * dy; }
+  sxx /= n; syy /= n; sxy /= n;
+  const tr = sxx + syy, det = sxx * syy - sxy * sxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+  const l1 = tr / 2 + disc, l2 = Math.max(1e-6, tr / 2 - disc);
+  const ang = 0.5 * Math.atan2(2 * sxy, sxx - syy), ca = Math.cos(ang), sa = Math.sin(ang);
+  const k2 = Math.sqrt(l1 / l2); // how much to stretch the short direction
   const B = 36, r = new Float32Array(B);
   for (let k = 0; k < pts.length; k += 2) {
-    const dx = pts[k] - cx, dy = pts[k + 1] - cy, d = Math.hypot(dx, dy);
+    const ox = pts[k] - cx, oy = pts[k + 1] - cy;
+    const u = ox * ca + oy * sa, v = (-ox * sa + oy * ca) * k2;
+    const dx = u, dy = v, d = Math.hypot(dx, dy);
     const b = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * B) % B;
     if (d > r[b]) r[b] = d;
   }
@@ -3460,27 +3526,45 @@ function starShaped(pts, cx, cy) {
 
 // The sticker colour you taught by clicking it, as a matcher (null: use the original pink star)
 let stickerCache = null;
-function stickerColor() {
+function stickerColor(white) {
   const c = S.stampColor;
   if (!Array.isArray(c)) return null;
-  const key = c.join() + '/' + (S.stampContrast || 0);
-  if (stickerCache && stickerCache.key === key) return stickerCache;
-  const [R, G, B] = c, sum = R + G + B + 1, V = Math.max(R, G, B), sat = V ? (V - Math.min(R, G, B)) / V : 0;
-  const cr = R / sum, cg = G / sum;
-  // How close a pixel's colour must be: half the way to the handle's colour (pale stickers get a tight
-  // match, strong colours a looser one)
-  const tol = Math.min(0.05, Math.max(0.012, (S.stampContrast || 0.08) * 0.5));
-  stickerCache = {
-    key,
+  const [R, G, B] = c, sum = R + G + B + 1, V0 = Math.max(R, G, B), sat = V0 ? (V0 - Math.min(R, G, B)) / V0 : 0;
+  let cr = R / sum, cg = G / sum, V = V0;
+  // The camera's colour balance and brightness drift (a big purple note in view tints everything): move the
+  // sticker's colour along with the picture's whites since it was taught
+  const w0 = S.stampWhite;
+  if (white && Array.isArray(w0)) {
+    cr += white[0] - w0[0]; cg += white[1] - w0[1];
+    V = V0 * Math.min(1.6, Math.max(0.6, white[2] / Math.max(1, w0[2])));
+  }
+  // How close a pixel's colour must be: about half the way to the handle's colour (pale stickers get a
+  // tight match, strong colours a looser one)
+  const tol = Math.min(0.05, Math.max(0.016, (S.stampContrast || 0.08) * 0.55));
+  return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
-      if (v < V * 0.55 || v > V * 1.45 + 30) return false;
+      if (v < V * 0.5 || v > V * 1.5 + 30) return false;
       const ss = v ? (v - Math.min(r, g, b)) / v : 0;
-      if (Math.abs(ss - sat) > 0.2) return false;
+      if (Math.abs(ss - sat) > 0.22) return false;
       return Math.hypot(r / s2 - cr, g / s2 - cg) < tol;
     },
   };
-  return stickerCache;
+}
+
+// The picture's whites (paper and the stamp's handle): their colour balance and brightness, as
+// [red share, green share, brightness]
+function frameWhite(fd, x0 = 0, y0 = 0, x1 = fd.width - 1, y1 = fd.height - 1) {
+  const W = fd.width, d = fd.data, rs = [], gs = [], vs = [];
+  for (let y = y0; y <= y1; y += 12) for (let x = x0; x <= x1; x += 12) {
+    const j = (y * W + x) * 4, r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
+    if (mx < 130 || (mx - Math.min(r, g, b)) / mx > 0.25) continue;
+    const s2 = r + g + b + 1;
+    rs.push(r / s2); gs.push(g / s2); vs.push(mx);
+  }
+  if (rs.length < 30) return null;
+  const med = (a) => a.sort((p, q) => p - q)[a.length >> 1];
+  return [med(rs), med(gs), med(vs)];
 }
 
 // Camera pixel -> fraction of the flattened sheet
@@ -3538,6 +3622,7 @@ function stampedBoxId(at, drawn, boxes) {
 
 function stampTick(now, inkCount) {
   if (!corners || !(paperSeen || paperMode === 'locked') || !inkBuf) { stamp.state = 'idle'; stamp.seen = null; stamp.badge = null; setSheetStatus('Frame the sheet first: drag the corner dots onto it, then press Lock.'); return; }
+  if (stamp.refind) { refindTick(now); return; }
   // No boxes lined up yet: look for sticky notes and drawn boxes on their own, about once a second
   // (until every box is found, or you've dragged one yourself)
   if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length && now - (stamp.autoAt || 0) > 2500 && stamp.state === 'idle' && !stamp.seen) {

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=6">
+  <link rel="stylesheet" href="operator.css?v=7">
 </head>
 <body>
   <header class="top">
@@ -56,7 +56,7 @@
 
       <div class="row2" id="paperRow">
         <div class="panel">
-          <div class="panel-head"><h2 id="inTitle">Input: the boxes found</h2><span class="hint" id="inHint">Drag an outline to fix it</span></div>
+          <div class="panel-head"><h2 id="inTitle">Input: the boxes found</h2><span class="hint" id="inHint">Drag an outline to fix it</span><button class="head-btn" id="btnRefind" title="Look for the sticky notes and drawn boxes again">↻ Find boxes again</button></div>
           <div class="stage dark"><canvas id="paper" width="480" height="340"></canvas></div>
         </div>
         <div class="panel">
@@ -330,6 +330,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=74"></script>
+  <script type="module" src="control.js?v=76"></script>
 </body>
 </html>

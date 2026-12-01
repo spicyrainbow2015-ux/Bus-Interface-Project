@@ -143,6 +143,8 @@ Under the camera, two views show the paper flow:
 - **Output: ink in your wall boxes:** each box's ink straightened into its wall box, laid out as the boxes
   are mapped on the wall. This is what a stamp or Submit sends.
 
+**Find boxes again** (on the Input view), and **Restart camera**, look for the boxes from scratch.
+
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 
@@ -159,6 +161,11 @@ waiting. Turn it off for the plain lines.
 The stamp is always on with **Paper + camera**. The camera finds the stamp by the star sticker on top of
 its white handle. It looks for a star shape (an outline rising to about five points), in the sticker's
 colour, with white around it. Hands, skin and the other stickers don't match.
+
+**What makes it reliable:** the star has to be star-shaped (a tilted stamp's squashed star is stretched
+back first), have a crisp edge (shadows and smudges fade out), and sit on the white handle. Its colour is
+matched against the picture's own whites, so a change in light, or a big purple note tinting the
+camera, doesn't throw it off.
 
 **New sticker:** any colourful star works. Press **Teach a new sticker**, hold the stamp under the camera,
 and click the sticker in the Camera view. Its colour is saved, and **Stamp sticker** shows it. **Use the
