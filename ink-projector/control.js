@@ -742,6 +742,7 @@ function camPoint(e) {
   return [(e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height, r];
 }
 cam.addEventListener('pointerdown', (e) => {
+  if (teachingSticker) { teachSticker(e); return; }
   if (!corners) return;
   const [x, y, r] = camPoint(e);
   let best = -1, bestD = 22;
@@ -762,6 +763,57 @@ cam.addEventListener('pointermove', (e) => {
   corners[dragging] = [Math.min(1, Math.max(0, x)), Math.min(1, Math.max(0, y))];
 });
 cam.addEventListener('pointerup', () => { if (dragging >= 0) keepFrame(); dragging = -1; updateStatus(); });
+
+// ---------- Teaching the stamp's sticker ----------
+// Press Teach, then click the sticker on top of the stamp in the Camera view: its colour is saved, and the
+// camera looks for a star-shaped spot of that colour from then on.
+let teachingSticker = false;
+$('btnTeachStar').addEventListener('click', () => {
+  teachingSticker = !teachingSticker;
+  $('btnTeachStar').classList.toggle('active', teachingSticker);
+  $('btnTeachStar').textContent = teachingSticker ? 'Now click the sticker in the Camera view (or press again to cancel)' : 'Teach a new sticker';
+  if (teachingSticker) setSheetStatus('Hold the stamp under the camera and click the star sticker on top of it in the Camera view.');
+});
+$('btnPinkStar').addEventListener('click', () => {
+  delete S.stampColor; save(); updateStickerUi();
+  setSheetStatus('Back to the original pink star.');
+});
+function teachSticker(e) {
+  teachingSticker = false;
+  $('btnTeachStar').classList.remove('active');
+  $('btnTeachStar').textContent = 'Teach a new sticker';
+  if (!frameData) return;
+  const [fx, fy] = camPoint(e);
+  const W = frameData.width, H = frameData.height, d = frameData.data;
+  const px = Math.round(fx * W), py = Math.round(fy * H);
+  // The most colourful pixels around the click (so a click near its edge still gets the sticker's colour)
+  const cand = [];
+  for (let y = py - 4; y <= py + 4; y++) for (let x = px - 4; x <= px + 4; x++) {
+    if (x < 0 || y < 0 || x >= W || y >= H) continue;
+    const j = (y * W + x) * 4, r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
+    cand.push({ r, g, b, s: mx ? (mx - Math.min(r, g, b)) / mx : 0 });
+  }
+  cand.sort((a, b) => b.s - a.s);
+  const top = cand.slice(0, Math.max(1, cand.length >> 2));
+  const med = (k) => top.map((c) => c[k]).sort((a, b) => a - b)[top.length >> 1];
+  const col = [med('r'), med('g'), med('b')];
+  const mx = Math.max(...col), sat = mx ? (mx - Math.min(...col)) / mx : 0;
+  if (sat < 0.15 || mx < 60) {
+    setSheetStatus("That spot is too close to white, grey or black to tell apart from the stamp. Pick a coloured sticker (or click right on it) and try again.");
+    return;
+  }
+  S.stampColor = col; save(); updateStickerUi();
+  const found = findStampStar(frameData);
+  setSheetStatus(found ? 'Got it: the star is found. Hold the stamp on a square to try it.'
+    : "Saved the sticker's colour, but no star shape is found there yet. Make sure the whole sticker shows, flat on top, then hold the stamp on a square.");
+}
+function updateStickerUi() {
+  const c = S.stampColor;
+  $('stickerSwatch').style.background = Array.isArray(c) ? `rgb(${c.join(',')})` : '#ff9bb5';
+  $('stickerName').textContent = Array.isArray(c) ? 'Your sticker' : 'Original pink star';
+  $('btnPinkStar').hidden = !Array.isArray(c);
+}
+updateStickerUi();
 
 // ---------- Drawing on screen ----------
 // Strokes are drawn twice: on the visible pad (2x, crisp) and on a hidden canvas at the
@@ -3252,9 +3304,11 @@ function findStampStar(fd) {
   const m = stampBuf, lab = stampLab;
   m.fill(0); lab.fill(0);
   const pix = (gx, gy) => ((gy * st) * W + gx * st) * 4;
+  const learned = stickerColor(); // a sticker colour you taught (see Teach), or the original pink star
   for (let gy = gy0; gy <= gy1; gy++) {
     for (let gx = gx0; gx <= gx1; gx++) {
       const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2];
+      if (learned) { if (learned.match(r, g, b)) m[gy * gw + gx] = 1; continue; }
       if (r < 150 || r < g || r < b) continue;
       const mn = Math.min(g, b), s = (r - mn) / r;
       // Pink: red the strongest, a soft saturation, and no orange lean (skin and the paper's shade lean orange)
@@ -3276,8 +3330,10 @@ function findStampStar(fd) {
       if (!m[i0] || lab[i0]) continue;
       lab[i0] = ++id; stack.push(i0);
       let cnt = 0, sx = 0, sy = 0, x0 = gx, x1 = gx, y0 = gy, y1 = gy, lean = 0, bright = 0;
+      blobPts.length = 0;
       while (stack.length) {
         const k = stack.pop(), x = k % gw, y = (k / gw) | 0;
+        if (blobPts.length < 4000) blobPts.push(x, y);
         const j = pix(x, y), r = d[j], g = d[j + 1], b = d[j + 2], mn = Math.min(g, b);
         lean += (g - b) / Math.max(1, r - mn); bright += r;
         cnt++; sx += x; sy += y;
@@ -3292,9 +3348,11 @@ function findStampStar(fd) {
       // The star's own look (measured on the stamp): a cool pink with no orange in it (skin and nails lean
       // orange), bright (the red stickers are darker), roughly as wide as tall, and star-shaped: it fills
       // only part of its bounding box (a fingertip or nail fills more)
-      if (lean / cnt > 0.19 || bright / cnt < 178) continue;
+      if (!learned && (lean / cnt > 0.19 || bright / cnt < 178)) continue;
       const fill = cnt / (bw * bh);
-      if (bw > bh * 1.7 || bh > bw * 1.7 || fill < 0.48 || fill > 0.8) continue;
+      if (bw > bh * 1.7 || bh > bw * 1.7 || fill < 0.4 || fill > 0.8) continue;
+      // Star-shaped: going round from its middle, the edge reaches out in about five points
+      if (!starShaped(blobPts, sx / cnt, sy / cnt)) continue;
       // About the right size for the paper: a few percent of its width
       if (paperW && (Math.max(bw, bh) < paperW * 0.012 || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
@@ -3313,6 +3371,53 @@ function findStampStar(fd) {
   return best;
 }
 let stampBuf = null, stampLab = null;
+const blobPts = [];
+
+// Is this blob a star? Its outline, measured from the middle all the way round, should rise to four to six
+// points with clear dips between them. (Small blobs are only blurry dots, so they get the benefit of the
+// doubt: their fill and the white ring around them still have to fit.)
+function starShaped(pts, cx, cy) {
+  const n = pts.length / 2;
+  if (n < 45) return true;
+  const B = 36, r = new Float32Array(B);
+  for (let k = 0; k < pts.length; k += 2) {
+    const dx = pts[k] - cx, dy = pts[k + 1] - cy, d = Math.hypot(dx, dy);
+    const b = Math.floor(((Math.atan2(dy, dx) + Math.PI) / (2 * Math.PI)) * B) % B;
+    if (d > r[b]) r[b] = d;
+  }
+  const sm = new Float32Array(B);
+  for (let b = 0; b < B; b++) sm[b] = (r[(b + B - 1) % B] + 2 * r[b] + r[(b + 1) % B]) / 4;
+  let mx = 0, mn = 1e9, mean = 0;
+  for (let b = 0; b < B; b++) { mx = Math.max(mx, sm[b]); mn = Math.min(mn, sm[b]); mean += sm[b] / B; }
+  if (mx < mn * 1.3) return false; // round, like a fingertip or a dot
+  let tips = 0;
+  for (let b = 0; b < B; b++) {
+    const v = sm[b];
+    if (v > mean * 1.05 && v >= sm[(b + B - 1) % B] && v > sm[(b + 1) % B]) tips++;
+  }
+  return tips >= 4 && tips <= 7;
+}
+
+// The sticker colour you taught by clicking it, as a matcher (null: use the original pink star)
+let stickerCache = null;
+function stickerColor() {
+  const c = S.stampColor;
+  if (!Array.isArray(c)) return null;
+  if (stickerCache && stickerCache.key === c.join()) return stickerCache;
+  const [R, G, B] = c, sum = R + G + B + 1, V = Math.max(R, G, B), sat = V ? (V - Math.min(R, G, B)) / V : 0;
+  const cr = R / sum, cg = G / sum;
+  stickerCache = {
+    key: c.join(),
+    match(r, g, b) {
+      const s2 = r + g + b + 1, v = Math.max(r, g, b);
+      if (v < V * 0.55 || v > V * 1.4 + 30) return false;
+      const ss = v ? (v - Math.min(r, g, b)) / v : 0;
+      if (Math.abs(ss - sat) > 0.25) return false;
+      return Math.hypot(r / s2 - cr, g / s2 - cg) < (sat < 0.2 ? 0.03 : 0.05);
+    },
+  };
+  return stickerCache;
+}
 
 // Camera pixel -> fraction of the flattened sheet
 function camToSheet(pt) {

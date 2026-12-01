@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=5">
+  <link rel="stylesheet" href="operator.css?v=6">
 </head>
 <body>
   <header class="top">
@@ -117,6 +117,15 @@
           </div>
           <div class="fields-sub" id="sheetFields">
             <p class="note" id="stampNote">Hold the stamp on a square for 1 second: the ring on that box fills, then it says "Remove your hand". Once the stamp is out of view and your hand has left, that square goes to its wall box.</p>
+            <div class="sticker-row">
+              <span class="sticker-swatch" id="stickerSwatch"></span>
+              <span class="sticker-name">Stamp sticker: <b id="stickerName">Original pink star</b></span>
+            </div>
+            <div class="btn-row">
+              <button id="btnTeachStar">Teach a new sticker</button>
+              <button id="btnPinkStar" hidden>Use the pink star</button>
+            </div>
+            <p class="note">Any colourful star sticker works. Press Teach, then click the sticker in the Camera view. The camera looks for a star shape in that colour.</p>
             <label class="check toggle"><input type="checkbox" data-key="sheetTexture"> Brush textures: turn lines into random spray, hatching, ripples, dots or triangles</label>
             <p class="status-line" id="sheetStatus">Waiting for a sheet.</p>
             <button id="btnSubmitSheet">Submit whole sheet <kbd>Enter</kbd></button>
@@ -321,6 +330,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=72"></script>
+  <script type="module" src="control.js?v=73"></script>
 </body>
 </html>
