@@ -3,7 +3,7 @@ import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
-import { createStampSound } from './stampsound.js?v=10';
+import { createStampSound } from './stampsound.js?v=11';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -3092,7 +3092,7 @@ function captureSheet(inkCount, stampAt = null) {
     CH.postMessage({ type: 'sheet', group, box: id, rect });
     CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
   }
-  stampSound.appear(); // a bit of magic as it shows up on the wall
+  stampSound.printed(); // the peel and a bit of magic, as it shows up on the wall
   if (sheet.count >= roundSize()) {
     sheet.clearTimer = setTimeout(() => { sheet.clearTimer = 0; doClear(true); }, S.sheetClearAfter * 1000);
     setSheetStatus(`${head} The wall clears in ${S.sheetClearAfter} s. ${next}`);
@@ -3804,7 +3804,6 @@ function stampTick(now, inkCount) {
     if (!stamp.goneSince) { stamp.goneSince = now; return; }
     if (now - stamp.goneSince < 180) return; // a finger over the star for a moment isn't leaving
     stamp.state = 'lifted'; stamp.liftedAt = now; stamp.cleanFor = stamp.calmFor = 0;
-    stampSound.peel(); // the print peeling off the block
     stamp.badge = { box: stamp.box, text: 'Sending…', progress: 1 };
     setSheetStatus(`Sending ${boxName(stamp.box)}…`);
     return;
@@ -3880,6 +3879,7 @@ function inkDesign(now) {
   stampDesign = { pts, hex };
   drawDesignThumb();
   sendGhostDesign();
+  stampSound.peel(); // the design coming up onto the stamp
   stamp.badge = { box: DESIGN_ID, text: 'Inked', progress: 1, until: now + 2000 };
   setSheetStatus('Your stamp is inked. Now stamp it anywhere inside the four boxes.');
   sheet.justSent = now;
@@ -3916,7 +3916,7 @@ function printDesign(now, boxId, at) {
   // each print is its own "box" for the glow, so every print stays lit and pulses on its own clock
   CH.postMessage({ type: 'sheet', group, box: group, rect });
   CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
-  stampSound.appear();
+  stampSound.printed(); // the peel as the print appears, then the magic as it glows
   stamp.badge = { box: boxId, text: 'Printed', progress: 1, until: now + 1500 };
   const total = roundSize();
   if (sheet.count >= total) {

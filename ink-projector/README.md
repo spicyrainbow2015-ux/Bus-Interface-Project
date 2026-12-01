@@ -173,14 +173,13 @@ yourself. **Place them for me** looks again.
 
 ### Stamp sounds
 
-The stamp sounds like printmaking. While it's held on a square (loading), a pencil draws continuously in
-loops, its scratch swaying like a moving hand. When the stamp leaves the page, the print peels off the
-block: a tacky crackle that quickens as the paper comes away, then a soft papery flap. When the drawing
-appears on the wall, a bit of magic: sparkles climbing a sweet scale bloom into a soft bell chord with a
-shimmering tail (this plays for Submit too). The sounds are made
-live (no sound files) and play from the operator page. **Stamp sounds** (under Source) sets their volume
-(0 turns them off), and **▶ Try it** plays all three. Browsers only play sound once the page has been clicked,
-so click anywhere on it once after opening.
+The stamp sounds like printmaking. While it's held still on a box (loading), a pencil draws continuously in
+loops. When the print appears on the wall, the print peels off the block (a tacky crackle that quickens,
+then a soft papery flap), and as its glow blooms, a bit of magic: sparkles climbing a sweet scale into a
+soft bell chord. Inking the stamp from the design box plays the peel too. The sounds are made live (no
+sound files) and play from the operator page. **Stamp sounds** (under Source) sets their volume (0 turns
+them off), and **▶ Try it** plays all three. Browsers only play sound once the page has been clicked, so
+click anywhere on it once after opening.
 
 ### Brush textures
 

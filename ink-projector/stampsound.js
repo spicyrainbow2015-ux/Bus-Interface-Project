@@ -204,13 +204,15 @@ export function createStampSound() {
     },
 
     // The drawing showing up on the wall
-    appear() {
+    appear(delay = 0) {
       if (vol <= 0 || !ensure()) return;
       const out = ctx.createGain();
       out.connect(master);
-      magic(ctx.currentTime + 0.01, out);
-      setTimeout(() => { try { out.disconnect(); } catch {} }, 3000);
+      magic(ctx.currentTime + 0.01 + delay, out);
+      setTimeout(() => { try { out.disconnect(); } catch {} }, 3000 + delay * 1000);
     },
+    // The print coming off the block as it appears on the wall: the peel, then the magic as its glow blooms
+    printed() { this.peel(); this.appear(0.45); },
 
     // Hear the sounds without the stamp: loading for a second, then lifting, then appearing
     preview() {
@@ -221,7 +223,7 @@ export function createStampSound() {
       this._p1 = setTimeout(() => this.stopSketch(), HOLD * 1000);
       this._p2 = setTimeout(() => this.peel(), HOLD * 1000 + 450);
       clearTimeout(this._p3);
-      this._p3 = setTimeout(() => this.appear(), HOLD * 1000 + 1500);
+      this._p3 = setTimeout(() => this.appear(), HOLD * 1000 + 900);
     },
   };
 }
