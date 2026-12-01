@@ -775,7 +775,7 @@ $('btnTeachStar').addEventListener('click', () => {
   if (teachingSticker) setSheetStatus('Hold the stamp under the camera and click the star sticker on top of it in the Camera view.');
 });
 $('btnPinkStar').addEventListener('click', () => {
-  delete S.stampColor; save(); updateStickerUi();
+  delete S.stampColor; delete S.stampContrast; save(); updateStickerUi();
   setSheetStatus('Back to the original pink star.');
 });
 function teachSticker(e) {
@@ -784,29 +784,42 @@ function teachSticker(e) {
   $('btnTeachStar').textContent = 'Teach a new sticker';
   if (!frameData) return;
   const [fx, fy] = camPoint(e);
-  const W = frameData.width, H = frameData.height, d = frameData.data;
-  const px = Math.round(fx * W), py = Math.round(fy * H);
-  // The most colourful pixels around the click (so a click near its edge still gets the sticker's colour)
-  const cand = [];
-  for (let y = py - 4; y <= py + 4; y++) for (let x = px - 4; x <= px + 4; x++) {
-    if (x < 0 || y < 0 || x >= W || y >= H) continue;
-    const j = (y * W + x) * 4, r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
-    cand.push({ r, g, b, s: mx ? (mx - Math.min(r, g, b)) / mx : 0 });
-  }
-  cand.sort((a, b) => b.s - a.s);
-  const top = cand.slice(0, Math.max(1, cand.length >> 2));
-  const med = (k) => top.map((c) => c[k]).sort((a, b) => a - b)[top.length >> 1];
-  const col = [med('r'), med('g'), med('b')];
-  const mx = Math.max(...col), sat = mx ? (mx - Math.min(...col)) / mx : 0;
-  if (sat < 0.15 || mx < 60) {
-    setSheetStatus("That spot is too close to white, grey or black to tell apart from the stamp. Pick a coloured sticker (or click right on it) and try again.");
+  const got = learnSticker(frameData, Math.round(fx * frameData.width), Math.round(fy * frameData.height));
+  if (!got) {
+    setSheetStatus("Couldn't tell the sticker apart from the handle there. Click right on the middle of the sticker and try again.");
     return;
   }
-  S.stampColor = col; save(); updateStickerUi();
+  const col = got.col;
+  S.stampColor = col; S.stampContrast = got.contrast; save(); updateStickerUi();
   const found = findStampStar(frameData);
   setSheetStatus(found ? 'Got it: the star is found. Hold the stamp on a square to try it.'
     : "Saved the sticker's colour, but no star shape is found there yet. Make sure the whole sticker shows, flat on top, then hold the stamp on a square.");
 }
+// The sticker's colour from a click: compare the middle of the click with the ring around it (the
+// handle), and take the pixels that stand out from the handle most. Works for pale stickers too.
+function learnSticker(fd, px, py) {
+  const W = fd.width, H = fd.height, d = fd.data;
+  const at = (x, y) => { const j = (Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))) * 4; return [d[j], d[j + 1], d[j + 2]]; };
+  const chroma = ([r, g, b]) => { const s2 = r + g + b + 1; return [r / s2, g / s2]; };
+  const R = Math.max(10, Math.round(W * 0.02)); // the ring: about twice a sticker's size out
+  const ring = [];
+  for (let k = 0; k < 32; k++) ring.push(at(px + Math.round(Math.cos(k * 0.196) * R), py + Math.round(Math.sin(k * 0.196) * R)));
+  const med = (arr, i) => arr.map((c) => c[i]).sort((a, b) => a - b)[arr.length >> 1];
+  const bg = [med(ring, 0), med(ring, 1), med(ring, 2)], bgc = chroma(bg);
+  const inner = [];
+  const r0 = Math.max(4, Math.round(R * 0.4));
+  for (let y = py - r0; y <= py + r0; y++) for (let x = px - r0; x <= px + r0; x++) {
+    const c = at(x, y), cc = chroma(c);
+    inner.push({ c, dist: Math.hypot(cc[0] - bgc[0], cc[1] - bgc[1]) });
+  }
+  inner.sort((a, b) => b.dist - a.dist);
+  const top = inner.slice(0, Math.max(3, inner.length >> 2)).map((t) => t.c);
+  const col = [med(top, 0), med(top, 1), med(top, 2)], cc = chroma(col);
+  const contrast = Math.hypot(cc[0] - bgc[0], cc[1] - bgc[1]);
+  if (contrast < 0.018) return null;
+  return { col, contrast, bg };
+}
+
 function updateStickerUi() {
   const c = S.stampColor;
   $('stickerSwatch').style.background = Array.isArray(c) ? `rgb(${c.join(',')})` : '#ff9bb5';
@@ -3178,7 +3191,7 @@ function findStickyNotes(img, w, h) {
   const med = (a) => { const t = []; for (let i = 0; i < n; i += 7) t.push(a[i]); t.sort((x, y) => x - y); return t[t.length >> 1]; };
   const pr = med(cr), pg = med(cg), ps = med(sat);
   const m = new Uint8Array(n);
-  for (let i = 0; i < n; i++) if (sat[i] > ps + 0.15 && Math.hypot(cr[i] - pr, cg[i] - pg) > 0.06) m[i] = 1;
+  for (let i = 0; i < n; i++) if (sat[i] > ps + 0.15 && Math.hypot(cr[i] - pr, cg[i] - pg) > 0.035) m[i] = 1; // pale notes (cream, pastel yellow) count too
   // Close the gaps left by pencil lines drawn on the note (dilate, then erode, 3 px)
   const pass = (src, R, val) => {
     const t = new Uint8Array(n), o = new Uint8Array(n);
@@ -3226,7 +3239,8 @@ function findStickyNotes(img, w, h) {
     }
     const bw = b.x1 - b.x0 + 1, bh = b.y1 - b.y0 + 1;
     if (b.area < n * 0.012 || b.area > n * 0.3 || b.area / (bw * bh) < 0.75 || bw > bh * 3 || bh > bw * 3) continue;
-    if (b.x0 <= 1 || b.y0 <= 1 || b.x1 >= w - 2 || b.y1 >= h - 2) continue; // runs off the picture: the table, a sleeve, a cut-off note
+    // Running off the picture and big: the table or a sleeve (a note cut off at the edge still counts)
+    if ((b.x0 <= 1 || b.y0 <= 1 || b.x1 >= w - 2 || b.y1 >= h - 2) && b.area > n * 0.12) continue;
     out.push({ quad: [b.tl, b.tr, b.br, b.bl].map(([x, y]) => [x, y]), cx: b.sx / b.area, cy: b.sy / b.area, area: b.area, bbox: [b.x0, b.y0, b.x1, b.y1] });
   }
   return out;
@@ -3288,32 +3302,76 @@ const STAMP_HOLD = 1000;  // ms the stamp stays on a square to count (the ring f
 const boxName = (id) => (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square';
 
 // The pink star in the camera frame, as { x, y } camera pixels, or null
+// Is this pixel the sticker's colour? (a sticker you taught, or the original pink star)
+function stickerPixel(learned, r, g, b) {
+  if (learned) return learned.match(r, g, b);
+  if (r < 150 || r < g || r < b) return false;
+  const mn = Math.min(g, b), s = (r - mn) / r;
+  // Pink: red the strongest, a soft saturation, and no orange lean (skin and the paper's shade lean orange)
+  return s > 0.25 && s < 0.7 && g - b <= (r - mn) * 0.35;
+}
+
+// Find the star: a quick look at every third pixel for the sticker's colour, then a close look (every
+// pixel) only around the spots that match. A small, pale sticker needs the detail; the rest of the
+// picture doesn't.
 function findStampStar(fd) {
   const W = fd.width, H = fd.height, d = fd.data;
-  const st = W > 800 ? 2 : 1;                       // look at about 640 pixels across
-  const gw = Math.floor(W / st), gh = Math.floor(H / st), n = gw * gh;
-  // Only around the paper (with a margin), when there is one
-  let gx0 = 0, gy0 = 0, gx1 = gw - 1, gy1 = gh - 1;
-  if (corners) {
-    const xs = corners.map((c) => c[0] * gw), ys = corners.map((c) => c[1] * gh);
+  let rx0 = 0, ry0 = 0, rx1 = W - 1, ry1 = H - 1;
+  if (corners) { // only around the paper (with a margin)
+    const xs = corners.map((c) => c[0] * W), ys = corners.map((c) => c[1] * H);
     const mx = (Math.max(...xs) - Math.min(...xs)) * 0.12, my = (Math.max(...ys) - Math.min(...ys)) * 0.12;
-    gx0 = Math.max(0, Math.floor(Math.min(...xs) - mx)); gx1 = Math.min(gw - 1, Math.ceil(Math.max(...xs) + mx));
-    gy0 = Math.max(0, Math.floor(Math.min(...ys) - my)); gy1 = Math.min(gh - 1, Math.ceil(Math.max(...ys) + my));
+    rx0 = Math.max(0, Math.floor(Math.min(...xs) - mx)); rx1 = Math.min(W - 1, Math.ceil(Math.max(...xs) + mx));
+    ry0 = Math.max(0, Math.floor(Math.min(...ys) - my)); ry1 = Math.min(H - 1, Math.ceil(Math.max(...ys) + my));
   }
+  const learned = stickerColor();
+  const C = 3, cw = Math.floor((rx1 - rx0) / C) + 1, ch = Math.floor((ry1 - ry0) / C) + 1, cn = cw * ch;
+  if (!coarseBuf || coarseBuf.length < cn) { coarseBuf = new Uint8Array(cn); coarseLab = new Int32Array(cn); }
+  const cm = coarseBuf, cl = coarseLab;
+  cm.fill(0, 0, cn); cl.fill(0, 0, cn);
+  for (let cy = 0; cy < ch; cy++) for (let cx = 0; cx < cw; cx++) {
+    const j = ((ry0 + cy * C) * W + rx0 + cx * C) * 4;
+    if (stickerPixel(learned, d[j], d[j + 1], d[j + 2])) cm[cy * cw + cx] = 1;
+  }
+  const wins = [], stack = [];
+  let id = 0;
+  for (let i0 = 0; i0 < cn; i0++) {
+    if (!cm[i0] || cl[i0]) continue;
+    cl[i0] = ++id; stack.push(i0);
+    let cnt = 0, x0 = 1e9, x1 = -1, y0 = 1e9, y1 = -1;
+    while (stack.length) {
+      const k = stack.pop(), x = k % cw, y = (k / cw) | 0;
+      cnt++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) { // 8 ways, so a thin star point still joins
+        const xx = x + dx, yy = y + dy;
+        if (xx < 0 || yy < 0 || xx >= cw || yy >= ch) continue;
+        const q = yy * cw + xx;
+        if (cm[q] && !cl[q]) { cl[q] = id; stack.push(q); }
+      }
+    }
+    if (cnt < 2 || cnt > 600) continue; // a speck, or a big patch like a sticky note
+    wins.push({ cnt, x0: rx0 + x0 * C - 6, y0: ry0 + y0 * C - 6, x1: rx0 + x1 * C + 8, y1: ry0 + y1 * C + 8 });
+  }
+  wins.sort((p, q) => q.cnt - p.cnt);
+  let best = null;
+  for (const w of wins.slice(0, 16)) {
+    const r = starIn(fd, learned, Math.max(0, w.x0), Math.max(0, w.y0), Math.min(W - 1, w.x1), Math.min(H - 1, w.y1));
+    if (r && (!best || r.score > best.score)) best = r;
+  }
+  return best;
+}
+let coarseBuf = null, coarseLab = null;
+
+// The close look, in one window of the picture
+function starIn(fd, learned, gx0, gy0, gx1, gy1) {
+  const W = fd.width, H = fd.height, d = fd.data;
+  const st = 1, gw = W, gh = H, n = W * H;
   if (!stampBuf || stampBuf.length !== n) { stampBuf = new Uint8Array(n); stampLab = new Int32Array(n); }
   const m = stampBuf, lab = stampLab;
-  m.fill(0); lab.fill(0);
   const pix = (gx, gy) => ((gy * st) * W + gx * st) * 4;
-  const learned = stickerColor(); // a sticker colour you taught (see Teach), or the original pink star
-  for (let gy = gy0; gy <= gy1; gy++) {
-    for (let gx = gx0; gx <= gx1; gx++) {
-      const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2];
-      if (learned) { if (learned.match(r, g, b)) m[gy * gw + gx] = 1; continue; }
-      if (r < 150 || r < g || r < b) continue;
-      const mn = Math.min(g, b), s = (r - mn) / r;
-      // Pink: red the strongest, a soft saturation, and no orange lean (skin and the paper's shade lean orange)
-      if (s > 0.25 && s < 0.7 && g - b <= (r - mn) * 0.35) m[gy * gw + gx] = 1;
-    }
+  for (let gy = gy0; gy <= gy1; gy++) for (let gx = gx0; gx <= gx1; gx++) {
+    const j = pix(gx, gy), i = gy * gw + gx;
+    m[i] = stickerPixel(learned, d[j], d[j + 1], d[j + 2]) ? 1 : 0; lab[i] = 0;
   }
   const isWhite = (gx, gy) => {
     if (gx < 0 || gy < 0 || gx >= gw || gy >= gh) return 0;
@@ -3338,10 +3396,10 @@ function findStampStar(fd) {
         lean += (g - b) / Math.max(1, r - mn); bright += r;
         cnt++; sx += x; sy += y;
         if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
-        if (x > 0 && m[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack.push(k - 1); }
-        if (x < gw - 1 && m[k + 1] && !lab[k + 1]) { lab[k + 1] = id; stack.push(k + 1); }
-        if (y > 0 && m[k - gw] && !lab[k - gw]) { lab[k - gw] = id; stack.push(k - gw); }
-        if (y < gh - 1 && m[k + gw] && !lab[k + gw]) { lab[k + gw] = id; stack.push(k + gw); }
+        if (x > gx0 && m[k - 1] && !lab[k - 1]) { lab[k - 1] = id; stack.push(k - 1); }
+        if (x < gx1 && m[k + 1] && !lab[k + 1]) { lab[k + 1] = id; stack.push(k + 1); }
+        if (y > gy0 && m[k - gw] && !lab[k - gw]) { lab[k - gw] = id; stack.push(k - gw); }
+        if (y < gy1 && m[k + gw] && !lab[k + gw]) { lab[k + gw] = id; stack.push(k + gw); }
       }
       if (cnt < minN || cnt > maxN) continue;
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
@@ -3350,9 +3408,10 @@ function findStampStar(fd) {
       // only part of its bounding box (a fingertip or nail fills more)
       if (!learned && (lean / cnt > 0.19 || bright / cnt < 178)) continue;
       const fill = cnt / (bw * bh);
-      if (bw > bh * 1.7 || bh > bw * 1.7 || fill < 0.4 || fill > 0.8) continue;
+      if (bw > bh * 2 || bh > bw * 2 || fill < 0.35 || fill > 0.8) continue;
       // Star-shaped: going round from its middle, the edge reaches out in about five points
-      if (!starShaped(blobPts, sx / cnt, sy / cnt)) continue;
+      const shape = starShaped(blobPts, sx / cnt, sy / cnt);
+      if (!shape) continue;
       // About the right size for the paper: a few percent of its width
       if (paperW && (Math.max(bw, bh) < paperW * 0.012 || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
@@ -3365,7 +3424,8 @@ function findStampStar(fd) {
       }
       const ring = tot ? wh / tot : 0;
       if (ring < 0.55) continue;
-      if (!best || ring > best.ring) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st };
+      const score = ring + (shape === 'star' ? 0.5 : 0); // a clearly star-shaped blob beats a blurry dot
+      if (!best || score > best.score) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st, score };
     }
   }
   return best;
@@ -3378,7 +3438,7 @@ const blobPts = [];
 // doubt: their fill and the white ring around them still have to fit.)
 function starShaped(pts, cx, cy) {
   const n = pts.length / 2;
-  if (n < 45) return true;
+  if (n < 45) return 'small';
   const B = 36, r = new Float32Array(B);
   for (let k = 0; k < pts.length; k += 2) {
     const dx = pts[k] - cx, dy = pts[k + 1] - cy, d = Math.hypot(dx, dy);
@@ -3395,7 +3455,7 @@ function starShaped(pts, cx, cy) {
     const v = sm[b];
     if (v > mean * 1.05 && v >= sm[(b + B - 1) % B] && v > sm[(b + 1) % B]) tips++;
   }
-  return tips >= 4 && tips <= 7;
+  return tips >= 4 && tips <= 7 ? 'star' : false;
 }
 
 // The sticker colour you taught by clicking it, as a matcher (null: use the original pink star)
@@ -3403,17 +3463,21 @@ let stickerCache = null;
 function stickerColor() {
   const c = S.stampColor;
   if (!Array.isArray(c)) return null;
-  if (stickerCache && stickerCache.key === c.join()) return stickerCache;
+  const key = c.join() + '/' + (S.stampContrast || 0);
+  if (stickerCache && stickerCache.key === key) return stickerCache;
   const [R, G, B] = c, sum = R + G + B + 1, V = Math.max(R, G, B), sat = V ? (V - Math.min(R, G, B)) / V : 0;
   const cr = R / sum, cg = G / sum;
+  // How close a pixel's colour must be: half the way to the handle's colour (pale stickers get a tight
+  // match, strong colours a looser one)
+  const tol = Math.min(0.05, Math.max(0.012, (S.stampContrast || 0.08) * 0.5));
   stickerCache = {
-    key: c.join(),
+    key,
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
-      if (v < V * 0.55 || v > V * 1.4 + 30) return false;
+      if (v < V * 0.55 || v > V * 1.45 + 30) return false;
       const ss = v ? (v - Math.min(r, g, b)) / v : 0;
-      if (Math.abs(ss - sat) > 0.25) return false;
-      return Math.hypot(r / s2 - cr, g / s2 - cg) < (sat < 0.2 ? 0.03 : 0.05);
+      if (Math.abs(ss - sat) > 0.2) return false;
+      return Math.hypot(r / s2 - cr, g / s2 - cg) < tol;
     },
   };
   return stickerCache;

@@ -162,8 +162,8 @@ colour, with white around it. Hands, skin and the other stickers don't match.
 
 **New sticker:** any colourful star works. Press **Teach a new sticker**, hold the stamp under the camera,
 and click the sticker in the Camera view. Its colour is saved, and **Stamp sticker** shows it. **Use the
-pink star** goes back to the original. Avoid white, grey or black stickers: they can't be told apart from
-the white handle.
+pink star** goes back to the original. Pale stickers work too (the colour is learned by how it differs from the
+handle around it). Only white, grey or black stickers can't be told apart from the handle.
 1. Hold the stamp on a square. A star badge appears on that box in the Camera, Input and Output views,
    and its ring fills over **1 second**.
 2. After 1 second the badge says **Remove your hand**.
