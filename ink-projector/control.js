@@ -4,7 +4,6 @@ import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
 import { createStampSound } from './stampsound.js?v=10';
-import { createWallMusic } from './wallmusic.js?v=1';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -18,7 +17,7 @@ const DEFAULTS = {
   threshold: 0.38, hold: 0.4, margin: 0.03, density: 0.7, ignoreSkin: true, waitStill: true,
   colorMode: 'ink', motion: 0.5, wisps: 0.3, glow: 0.6, trails: 0.55, brightness: 0.8, pulse: 0.4,
   fade: 3, size: '1', showFrame: false, showQr: true, autoApprove: true, drawTime: 4, partFit: 'fill',
-  camCapture: 'live', sheetTexture: false, stampSound: 0.7, wallMusic: 0.6, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
+  camCapture: 'live', sheetTexture: false, stampSound: 0.7, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
 };
 const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn'];
 const OUTLINE_KEYS = ['outlineOn', 'outlineSrc', 'outlineMode', 'outlineDetail'];
@@ -102,8 +101,6 @@ document.querySelectorAll('[data-key]').forEach((el) => {
     if (OUTPUT_KEYS.includes(key)) sendSettings();
     if (key === 'drawSound') brushSound.volume(S.drawSound);
     if (key === 'stampSound') stampSound.volume(S.stampSound);
-    if (key === 'wallMusic') wallMusic.volume(S.wallMusic);
-    if (key === 'sheetTurn') wallMusic.setTurn(S.sheetTurn);
     if (key === 'source') { if (pointCount) doClear(true); updateSourceFields(); start(); afterOutlineChange(); photosModeChanged(); phonesModeChanged(); sheetModeChanged(); }
     if (key === 'camCapture') { if (pointCount) doClear(true); resetBuffers(); sheetModeChanged(); }
     if (key === 'sheetTrigger' || key === 'sheetBoxMode') { sheetModeChanged(); if (rw) drawPaperAndInk(); }
@@ -557,7 +554,6 @@ function endAwaiting() {
 function doClear(local) {
   const now = performance.now();
   if (now - lastClear < 400) return;
-  try { wallMusic.clear(); } catch {} // the wall is empty: its music stops
   if (S.source === 'photos' && local !== true) api('clear', {}).catch(() => {}); // forget approved drawings too
   try { phoneStrokes.clear(); visitorChunks.clear(); if (owner) owner.fill(0); } catch {} // phone strokes waiting to be replayed, and who drew what (not set up yet at start)
   lastClear = now;
@@ -1015,18 +1011,7 @@ const brushSound = createBrushSound();
 const stampSound = createStampSound();
 stampSound.volume(S.stampSound);
 $('btnTrySound').addEventListener('click', () => { stampSound.unlock(); stampSound.preview(); });
-// Wall music: each box plays a toy-piano chord in time with its drawing's glow on the wall, looping with it
-const wallMusic = createWallMusic();
-wallMusic.volume(S.wallMusic);
-wallMusic.setTurn(S.sheetTurn);
-$('btnTryMusic').addEventListener('click', () => {
-  wallMusic.unlock();
-  wallMusic.clear();
-  const ids = S.shapes.filter((sh) => sh.quad).slice(0, 4);
-  ids.forEach((sh, k) => setTimeout(() => wallMusic.add('try:' + sh.id, k, (sh.quad.reduce((a, c) => a + c[0], 0) / 4) * 2 - 1), k * 1700));
-  setTimeout(() => wallMusic.clear(), 4 * 1700 + S.sheetTurn * 2000);
-});
-for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => { stampSound.unlock(); wallMusic.unlock(); }, { capture: true });
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => stampSound.unlock(), { capture: true });
 brushSound.volume(S.drawSound);
 const padArea = () => { const r = (wallOn() ? wallView : pad).getBoundingClientRect(); return { left: r.left, width: r.width }; };
 
@@ -3091,9 +3076,6 @@ function captureSheet(inkCount, stampAt = null) {
     pointCount += arr.length / 5;
     CH.postMessage({ type: 'sheet', group, box: id, rect });
     CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
-    // its toy-piano chord, in time with its glow (Box 1-4: the four chords; panned to where it is on the wall)
-    const si = S.shapes.findIndex((sh) => sh.id === id);
-    wallMusic.add(id, Math.max(0, si), (p.x + p.w / 2) * 2 - 1);
   }
   stampSound.appear(); // a bit of magic as it shows up on the wall
   if (sheet.count >= roundSize()) {
