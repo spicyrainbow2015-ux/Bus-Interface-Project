@@ -4,6 +4,8 @@
 //             sway (at two slightly different speeds, so it never repeats like a machine).
 //   lifting — when the stamp leaves the page: the print peeling off the block. A tacky crackle that
 //             quickens and rises as the paper comes away, then a soft papery flap.
+//   appear  — when the drawing shows up on the wall: a bit of magic. Sparkles climbing a sweet scale,
+//             blooming into a soft bell chord with a shimmering, airy tail.
 
 const LOUDNESS = 1.8;
 const HOLD = 1.0; // seconds the stamp is held before it counts (loading sounds build over it)
@@ -76,6 +78,17 @@ export function createStampSound() {
     src.start(t, Math.random() * Math.max(0, bufs[buf].duration - dur - 0.1));
     src.stop(t + dur + 0.05);
   }
+  // A one-off tone that fades out (bell-like with a soft attack)
+  function tone(t, freq, out, { wave = 'sine', peak = 0.3, attack = 0.005, decay = 0.4, detune = 0 } = {}) {
+    const o = ctx.createOscillator();
+    o.type = wave; o.frequency.value = freq; o.detune.value = detune;
+    const g = ctx.createGain();
+    envelope(g.gain, t, peak, attack, decay);
+    o.connect(g).connect(out);
+    o.start(t);
+    o.stop(t + attack + decay + 0.05);
+  }
+
   // Pieces of a continuous sound (they run until the loading sound stops)
   function loopNoise(buf, rate = 1) {
     const s = ctx.createBufferSource();
@@ -116,6 +129,25 @@ export function createStampSound() {
     },
 
   };
+
+  // The drawing appearing on the wall: sparkles run up a pentatonic scale (any of its notes sound sweet
+  // together), then a soft bell chord blooms with a shimmering tail and a breath of air
+  function magic(t, out) {
+    const PENTA = [0, 2, 4, 7, 9];
+    const hz = (i) => 784 * Math.pow(2, (PENTA[i % 5] + 12 * Math.floor(i / 5)) / 12); // from G5 upwards
+    for (let k = 0; k < 8; k++) {
+      const tk = t + k * 0.045 + rnd(0, 0.01);
+      tone(tk, hz(k), out, { peak: 0.09 + k * 0.008, attack: 0.004, decay: 0.35, detune: rnd(-6, 6) });
+      tone(tk, hz(k) * 2.01, out, { wave: 'triangle', peak: 0.025, attack: 0.004, decay: 0.18 });
+    }
+    const tb = t + 0.36;
+    for (const [f, v] of [[523.3, 0.13], [659.3, 0.1], [784, 0.1], [1046.5, 0.08], [1568, 0.05]]) {
+      tone(tb, f, out, { peak: v, attack: 0.02, decay: 1.8, detune: rnd(-5, 5) });
+      tone(tb, f * 2.76, out, { peak: v * 0.18, attack: 0.01, decay: 0.7 }); // a bell's bright overtone
+    }
+    for (let k = 0; k < 6; k++) tone(tb + 0.15 + k * 0.12 + rnd(0, 0.05), hz(5 + Math.floor(rnd(0, 6))), out, { peak: 0.035, decay: 0.5 }); // shimmer
+    noise(t + 0.1, 1.2, out, { type: 'highpass', f: 6500, peak: 0.08, attack: 0.4 }); // a breath of air
+  }
 
   // The print peeling off the block: a tacky crackle quickening and rising, then a soft papery flap
   function peel(t, out) {
@@ -171,7 +203,16 @@ export function createStampSound() {
       setTimeout(() => { try { out.disconnect(); } catch {} }, 1500);
     },
 
-    // Hear the sounds without the stamp: loading for a second, then lifting
+    // The drawing showing up on the wall
+    appear() {
+      if (vol <= 0 || !ensure()) return;
+      const out = ctx.createGain();
+      out.connect(master);
+      magic(ctx.currentTime + 0.01, out);
+      setTimeout(() => { try { out.disconnect(); } catch {} }, 3000);
+    },
+
+    // Hear the sounds without the stamp: loading for a second, then lifting, then appearing
     preview() {
       if (!ensure()) return;
       this.stopSketch();
@@ -179,6 +220,8 @@ export function createStampSound() {
       clearTimeout(this._p1); clearTimeout(this._p2);
       this._p1 = setTimeout(() => this.stopSketch(), HOLD * 1000);
       this._p2 = setTimeout(() => this.peel(), HOLD * 1000 + 450);
+      clearTimeout(this._p3);
+      this._p3 = setTimeout(() => this.appear(), HOLD * 1000 + 1500);
     },
   };
 }

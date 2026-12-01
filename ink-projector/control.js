@@ -3,7 +3,7 @@ import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
-import { createStampSound } from './stampsound.js?v=9';
+import { createStampSound } from './stampsound.js?v=10';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -1005,7 +1005,8 @@ let padStrokeObj = null;
 // Drawing sound on this laptop when drawing on the pad (the output window plays its own when
 // drawing straight on the projection).
 const brushSound = createBrushSound();
-// Printmaking sounds for the stamp: a pencil drawing while it's held, the print peeling when it leaves the page.
+// Printmaking sounds for the stamp: a pencil drawing while it's held, the print peeling when it leaves the
+// page, and a bit of magic when the drawing shows up on the wall.
 // Browsers only play sound once the page has been clicked or a key pressed, so the first one unlocks it.
 const stampSound = createStampSound();
 stampSound.volume(S.stampSound);
@@ -3076,6 +3077,7 @@ function captureSheet(inkCount, stampAt = null) {
     CH.postMessage({ type: 'sheet', group, box: id, rect });
     CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
   }
+  stampSound.appear(); // a bit of magic as it shows up on the wall
   if (sheet.count >= roundSize()) {
     sheet.clearTimer = setTimeout(() => { sheet.clearTimer = 0; doClear(true); }, S.sheetClearAfter * 1000);
     setSheetStatus(`${head} The wall clears in ${S.sheetClearAfter} s. ${next}`);
