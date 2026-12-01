@@ -345,7 +345,7 @@ function grabFrame(now) {
   } else if (photo) { sw = photo.naturalWidth; sh = photo.naturalHeight; src = photo; }
   else return false;
 
-  const scale = Math.min(1, 1280 / sw);
+  const scale = Math.min(1, (sheetMode() ? 960 : 1280) / sw); // sheets: plenty for the stamp and pencil, and lighter
   const w = Math.round(sw * scale), h = Math.round(sh * scale);
   if (frame.width !== w || frame.height !== h) {
     frame.width = w; frame.height = h;
@@ -691,9 +691,13 @@ function tick(now) {
       // Whole sheets are only read with no hand over them, so the skin check isn't needed there (and it
       // can mistake grey lines on warm-tinted paper for skin)
       lastInkCount = extractInk(rect, sheet ? { ...S, ignoreSkin: false } : S, inkBuf);
-      if (sheet && S.faintLines > 0) lastInkCount = addFaintLines(rect, S, inkBuf, 0.2 - 0.14 * S.faintLines); // pencil, fine pen
+      // With sheets, the pencil pass and the two views are the heavy part: do them a few times a second,
+      // and not at all while the stamp is in use (they're redone fresh for the square being sent)
+      const busy = sheet && stampMode() && stamp.state !== 'idle';
+      const full = !sheet || (!busy && frameNo % 4 === 0);
+      if (sheet && full && S.faintLines > 0) lastInkCount = addFaintLines(rect, S, inkBuf, 0.2 - 0.14 * S.faintLines); // pencil, fine pen
       if (sheet) sheetTick(now, lastInkCount); else updateCommit(lastInkCount, now);
-      drawPaperAndInk();
+      if (full || (busy && frameNo % 3 === 0)) drawPaperAndInk(); // keep the stamp badge moving
     }
   } else if (sheet) sheetTick(now, 0);
   if (frameNo % 10 === 0) updateStatus();
@@ -3209,7 +3213,7 @@ function placeBoxesForMe() {
 // which skin, red stickers and drawings don't match. While the star stays put over a square, that square is
 // "pressed"; once the stamp is lifted away and the hand has gone, the square is read without anything on it.
 const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
-const STAMP_HOLD = 2000;  // ms the stamp stays on a square to count (counted down 2, 1 on screen)
+const STAMP_HOLD = 1000;  // ms the stamp stays on a square to count (the ring fills over it)
 const boxName = (id) => (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square';
 
 // The pink star in the camera frame, as { x, y } camera pixels, or null
@@ -3360,7 +3364,7 @@ function stampTick(now, inkCount) {
   if (!corners || !(paperSeen || paperMode === 'locked') || !inkBuf) { stamp.state = 'idle'; stamp.seen = null; stamp.badge = null; setSheetStatus('Frame the sheet first: drag the corner dots onto it, then press Lock.'); return; }
   // No boxes lined up yet: look for sticky notes and drawn boxes on their own, about once a second
   // (until every box is found, or you've dragged one yourself)
-  if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length && now - (stamp.autoAt || 0) > 1000 && !stamp.seen) {
+  if (!S.sheetBoxesByHand && Object.keys(S.sheetBoxes || {}).length < sheetLayout().boxes.length && now - (stamp.autoAt || 0) > 2500 && stamp.state === 'idle' && !stamp.seen) {
     stamp.autoAt = now;
     placeBoxesForMe();
   }
@@ -3396,8 +3400,8 @@ function stampTick(now, inkCount) {
     const left = STAMP_HOLD - (now - stamp.since);
     if (left > 0) {
       const n = Math.ceil(left / 1000);
-      stamp.badge = { box, text: String(n), progress: 1 - left / STAMP_HOLD };
-      setSheetStatus(`Stamp on ${boxName(box)}… ${n}`);
+      stamp.badge = { box, text: n > 1 ? String(n) : 'Hold', progress: 1 - left / STAMP_HOLD };
+      setSheetStatus(`Stamp on ${boxName(box)}… hold it`);
       return;
     }
     stamp.state = 'pressed'; stamp.goneSince = 0;
@@ -3409,7 +3413,7 @@ function stampTick(now, inkCount) {
   if (stamp.state === 'pressed') {
     if (onSheet && (!box || box === stamp.box)) { stamp.goneSince = 0; return; } // still on (or near) its square
     if (!stamp.goneSince) { stamp.goneSince = now; return; }
-    if (now - stamp.goneSince < 300) return; // a finger over the star for a moment isn't leaving
+    if (now - stamp.goneSince < 180) return; // a finger over the star for a moment isn't leaving
     stamp.state = 'lifted'; stamp.liftedAt = now; stamp.cleanFor = stamp.calmFor = 0;
     stamp.badge = { box: stamp.box, text: 'Sending…', progress: 1 };
     setSheetStatus(`Sending ${boxName(stamp.box)}…`);
@@ -3429,9 +3433,9 @@ function stampTick(now, inkCount) {
     const clear = boxLooksClean(stamp.box), calm = boxCalm(stamp.box, still);
     stamp.cleanFor = clear ? (stamp.cleanFor || now) : 0;
     stamp.calmFor = calm ? (stamp.calmFor || now) : 0;
-    const ready = (stamp.cleanFor && now - stamp.cleanFor > 300) || (stamp.calmFor && now - stamp.calmFor > 1000);
+    const ready = (stamp.cleanFor && now - stamp.cleanFor > 120) || (stamp.calmFor && now - stamp.calmFor > 600);
     if (!ready) {
-      const waiting = now - stamp.liftedAt > 1500;
+      const waiting = now - stamp.liftedAt > 1200;
       stamp.badge = { box: stamp.box, text: waiting ? 'Move your hand away' : 'Sending…', progress: 1 };
       setSheetStatus(waiting ? `Waiting for the hand to leave ${boxName(stamp.box)}…` : `Sending ${boxName(stamp.box)}…`);
       return;
@@ -3441,9 +3445,18 @@ function stampTick(now, inkCount) {
   }
 }
 
+// The ink with the pencil pass too (for reading a square right now)
+function fullInk() {
+  if (!inkBuf || !rect) return lastInkCount;
+  lastInkCount = extractInk(rect, { ...S, ignoreSkin: false }, inkBuf);
+  if (S.faintLines > 0) lastInkCount = addFaintLines(rect, S, inkBuf, 0.2 - 0.14 * S.faintLines);
+  return lastInkCount;
+}
+
 // Read the stamped square and send it to the wall; the badge says how it went
 function sendStamped(now, inkCount) {
   const before = sheet.count, id = stamp.box;
+  inkCount = fullInk();
   captureSheet(inkCount, stamp.hold || stamp.at);
   stamp.cleanFor = stamp.calmFor = 0;
   stamp.badge = sheet.count > before
@@ -3551,6 +3564,7 @@ function drawStampOnCamera(u) {
 function submitSheet() {
   if (!sheetMode()) return;
   if (!corners || !(paperSeen || paperMode === 'locked') || !inkBuf || !rw) { setSheetStatus('No sheet found. Place it under the camera so its outline shows (or drag the corner dots onto it), then press Submit.'); return; }
+  fullInk();
   if (lastInkCount <= 30) { setSheetStatus("There's no drawing on the sheet yet."); return; }
   captureSheet(lastInkCount);
   const b = $('btnSubmitSheet');

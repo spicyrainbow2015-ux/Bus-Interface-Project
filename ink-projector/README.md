@@ -148,11 +148,11 @@ yourself. **Place them for me** looks again.
 
 ### Stamping one square at a time
 
-Set **Read the sheet** to **When the stamp is held on a square**. The camera finds the stamp by the pink
+The stamp is always on with **Paper + camera**. The camera finds the stamp by the pink
 star sticker on top of its white handle. It ignores hands, skin and the red stickers.
-1. Hold the stamp on a square. A star badge appears on that box in the Camera and Paper views and counts
-   down **2, 1**.
-2. After 2 seconds the badge says **Remove your hand**.
+1. Hold the stamp on a square. A star badge appears on that box in the Camera, Input and Output views,
+   and its ring fills over **1 second**.
+2. After 1 second the badge says **Remove your hand**.
 3. Once the stamp is out of the camera's view, the badge says **Sending…**. The camera checks that the
    hand has really left the square: the square must look as it did before the stamp came (the stamp
    leaves no mark), or, if the light changed, nothing may move over it for a second. While a hand is
