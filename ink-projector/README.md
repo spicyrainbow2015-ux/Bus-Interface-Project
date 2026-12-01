@@ -12,7 +12,24 @@ node ink-projector/serve.js
 Open http://localhost:8765. It has to be a localhost page, not a double-clicked file, because the camera
 and the link between windows only work there. Use Chrome.
 
-## Two ways to draw
+## The operator page
+
+The side panel shows only what the chosen input needs:
+- **Paper + camera:** **Source** (camera, stamp status, Submit whole sheet), then **Boxes on the sheet**,
+  its own highlighted section where you line up each box, then **Paper** (Lock, Use full frame,
+  Auto-detect).
+- **Phones draw live:** the **Phones** panel with the QR code.
+- **Draw on screen:** the drawing pad and its brushes.
+
+Everything you rarely change (faint lines, ink detection, glow, shimmer, outlines and so on) sits in a
+closed **More settings** section.
+
+Paper always works the same way: the whole sheet is read, the stamp sends one square, you mark the boxes
+yourself, and the boxes are your mapped shapes. The older choices (photo submissions, simulated paper,
+photo file, live capture, automatic reading, finding boxes, printed templates, building outlines) are
+hidden, and saved settings fall back to this setup.
+
+## Ways to draw
 
 Pick one under **Source → Input**:
 

@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=3">
+  <link rel="stylesheet" href="operator.css?v=4">
 </head>
 <body>
   <header class="top">
@@ -84,6 +84,180 @@
           <p class="note">Phone page: <a id="drawLink" target="_blank" rel="noopener"></a></p>
         </div>
       </div>
+      <div class="banner" id="awaitBanner" hidden>
+        <span>Cleared. Waiting for a fresh sheet before capturing again.</span>
+        <button id="btnRecapture">Use this sheet anyway</button>
+      </div>
+
+      <details class="panel group" open>
+        <summary>Source</summary>
+        <div class="fields">
+          <label class="field">
+            <span>Input</span>
+            <select data-key="source">
+              <option value="camera">Paper + camera</option>
+              <option value="phones">Phones draw live</option>
+              <option value="draw">Draw on screen</option>
+            </select>
+          </label>
+          <label class="field" id="fieldDevice">
+            <span>Camera</span>
+            <select id="selDevice"><option value="">Automatic (your phone if connected)</option></select>
+          </label>
+          <div class="fields-sub" id="sheetFields">
+            <p class="note" id="stampNote">Hold the stamp on a square for 2 seconds. It counts down 2, 1 on that box, then says "Remove your hand". Once the stamp is out of view, that square goes to its wall box.</p>
+            <p class="status-line" id="sheetStatus">Waiting for a sheet.</p>
+            <button id="btnSubmitSheet">Submit whole sheet <kbd>Enter</kbd></button>
+          </div>
+          <button id="btnStart" data-for-source="camera">Restart camera</button>
+        </div>
+      </details>
+
+      <details class="panel group section-boxes" open id="boxesPanel">
+        <summary>Boxes on the sheet</summary>
+        <div class="fields">
+          <ol class="steps">
+            <li>Frame the paper in the <b>Camera</b> view, then press <b>Lock</b> (below).</li>
+            <li>In <b>Paper, flattened</b>, each wall box has a coloured outline with its name. Drag its corner dots onto the corners of the same box on your sheet, or drag inside it to move it.</li>
+            <li>Only what's inside the dashed line is read, so the drawn box line is left out.</li>
+          </ol>
+          <div id="markFields">
+            <button id="btnResetMarks">Place them for me</button>
+          </div>
+          <p class="note">The boxes stay where you put them. Redo them only if the paper or camera moves.</p>
+        </div>
+      </details>
+
+      <details class="panel group" open id="paperPanel">
+        <summary>Paper</summary>
+        <div class="fields">
+          <div class="btn-row">
+            <button id="btnLock">Lock</button>
+            <button id="btnFull">Use full frame</button>
+            <button id="btnAuto">Auto-detect</button>
+          </div>
+          <p class="note">Drag the corner dots in the Camera view onto the paper's corners, then press Lock. <b>Auto-detect</b> looks for a white sheet on a darker surface.</p>
+        </div>
+      </details>
+
+      <details class="panel group more">
+        <summary>More settings</summary>
+        <div class="fields">
+          <h3 class="sub" data-for-source="camera">Sheet</h3>
+          <label class="field range" data-for-source="camera">
+            <span>Pick up faint lines (pencil, fine pen) <output data-for="faintLines" data-pct></output></span>
+            <input type="range" data-key="faintLines" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range" data-for-source="camera">
+            <span>Each drawing's turn to glow <output data-for="sheetTurn" data-unit="s"></output></span>
+            <input type="range" data-key="sheetTurn" min="3" max="15" step="0.5">
+          </label>
+          <label class="field range" data-for-source="camera">
+            <span>Clear the wall after a full round <output data-for="sheetClearAfter" data-unit="s"></output></span>
+            <input type="range" data-key="sheetClearAfter" min="5" max="120" step="5">
+          </label>
+
+          <h3 class="sub" data-for-source="camera">Camera and paper</h3>
+          <div class="btn-row" data-for-source="camera"><button id="btnRotate">Rotate 90°</button></div>
+          <label class="field" data-for-source="camera">
+            <span>Paper size</span>
+            <select data-key="paper">
+              <option value="a4">A4</option>
+              <option value="letter">US Letter</option>
+              <option value="square">Square</option>
+            </select>
+          </label>
+          <label class="check" data-for-source="camera"><input type="checkbox" data-key="mirror"> Mirror image</label>
+
+          <h3 class="sub" data-for-source="camera">Ink detection</h3>
+          <label class="field range" data-for-source="camera">
+            <span>Darkness threshold <output data-for="threshold"></output></span>
+            <input type="range" data-key="threshold" min="0.12" max="0.8" step="0.01">
+          </label>
+          <label class="field range" data-for-source="camera">
+            <span>Hold time <output data-for="hold" data-unit="s"></output></span>
+            <input type="range" data-key="hold" min="0.1" max="2" step="0.05">
+          </label>
+          <label class="field range" data-for-source="camera">
+            <span>Ignore paper edge <output data-for="margin" data-pct></output></span>
+            <input type="range" data-key="margin" min="0" max="0.1" step="0.005">
+          </label>
+          <label class="field range" data-for-source="camera">
+            <span>Particle density <output data-for="density" data-pct></output></span>
+            <input type="range" data-key="density" min="0.1" max="1" step="0.05">
+          </label>
+          <label class="check" data-for-source="camera"><input type="checkbox" data-key="ignoreSkin"> Ignore skin-coloured pixels (hands)</label>
+          <label class="check" data-for-source="camera"><input type="checkbox" data-key="waitStill"> Wait until nearby movement stops (pen, hand)</label>
+
+          <h3 class="sub">Look on the wall</h3>
+          <div class="btn-row">
+            <button id="btnCrisp">Crisp lines</button>
+            <button id="btnDreamy">Dreamy (default look)</button>
+          </div>
+          <label class="field">
+            <span>Colour</span>
+            <select data-key="colorMode">
+              <option value="ink">Ink colours</option>
+              <option value="white">White</option>
+              <option value="neon">Neon gradient</option>
+            </select>
+          </label>
+          <label class="field range">
+            <span>Brightness <output data-for="brightness" data-pct></output></span>
+            <input type="range" data-key="brightness" min="0.2" max="1.5" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Glow <output data-for="glow" data-pct></output></span>
+            <input type="range" data-key="glow" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Glow pulse <output data-for="pulse" data-pct></output></span>
+            <input type="range" data-key="pulse" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Shimmer <output data-for="motion" data-pct></output></span>
+            <input type="range" data-key="motion" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Wisps <output data-for="wisps" data-pct></output></span>
+            <input type="range" data-key="wisps" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Trails <output data-for="trails" data-pct></output></span>
+            <input type="range" data-key="trails" min="0" max="1" step="0.05">
+          </label>
+          <label class="field range">
+            <span>Draw-in time for phone drawings <output data-for="drawTime" data-unit="s"></output></span>
+            <input type="range" data-key="drawTime" min="0" max="12" step="0.5">
+          </label>
+          <label class="field range">
+            <span>Fade on clear <output data-for="fade" data-unit="s"></output></span>
+            <input type="range" data-key="fade" min="0.5" max="10" step="0.5">
+          </label>
+          <label class="field">
+            <span>Particle size</span>
+            <select data-key="size">
+              <option value="1">Fine</option>
+              <option value="2">Bold</option>
+            </select>
+          </label>
+
+          <h3 class="sub">Box outlines</h3>
+          <label class="field range">
+            <span>Guide on drawing pad <output data-for="guideOpacity" data-pct></output></span>
+            <input type="range" data-key="guideOpacity" min="0" max="1" step="0.05">
+          </label>
+          <label class="check"><input type="checkbox" data-key="outlineOut"> Show glowing outline on output</label>
+          <label class="field range">
+            <span>Outline brightness <output data-for="outlineGlow" data-pct></output></span>
+            <input type="range" data-key="outlineGlow" min="0" max="1" step="0.05">
+          </label>
+        </div>
+      </details>
+
+      <!-- Retired options: kept (hidden) so older settings still load. The page always uses the camera sheet
+           flow with the stamp, boxes you mark, and your mapped shapes. -->
+      <div id="retired" hidden>
       <div class="panel" id="subsPanel" hidden>
         <div class="panel-head"><h2>Photo submissions</h2><span class="hint" id="subsStatus">Checking…</span></div>
         <div class="fields">
@@ -112,244 +286,29 @@
         </div>
       </div>
 
-      <div class="banner" id="awaitBanner" hidden>
-        <span>Cleared. Waiting for a fresh sheet before capturing again.</span>
-        <button id="btnRecapture">Use this sheet anyway</button>
+        <label class="field" id="fieldFile"><span>Photo</span><input type="file" id="fileInput" accept="image/*"></label>
+        <label class="field" id="fieldCapture"><span>Capture</span>
+          <select data-key="camCapture"><option value="live">Live</option><option value="sheet">Whole sheet</option></select></label>
+        <select data-key="sheetTrigger"><option value="button">Submit</option><option value="auto">Auto</option><option value="stamp">Stamp</option></select>
+        <select data-key="sheetBoxMode"><option value="auto">Find</option><option value="mark">Mark</option></select>
+        <button id="btnSheetTemplate">Print sheet template</button>
+        <label class="check"><input type="checkbox" data-key="outlineOn"> Use a building outline</label>
+        <div id="outlineFields">
+          <select data-key="outlineSrc"><option value="door">Doorway</option><option value="shapes">My shapes</option><option value="sample">Sample</option><option value="upload">My image</option></select>
+          <label id="fieldBuildingFile"><input type="file" id="buildingFile" accept="image/*"></label>
+          <label id="fieldOutlineMode"><select data-key="outlineMode"><option value="photo">Photo</option><option value="lines">Lines</option></select></label>
+          <label id="fieldOutlineDetail"><input type="range" data-key="outlineDetail" min="0" max="1" step="0.05"></label>
+          <select data-key="drawLimit"><option value="shape">Shape</option><option value="inside">Inside</option><option value="free">Free</option></select>
+          <button id="btnTemplate">Print paper template</button>
+        </div>
+        <label class="check"><input type="checkbox" data-key="showFrame"> Show paper outline on output</label>
       </div>
-
-      <details class="panel group" open>
-        <summary>Source</summary>
-        <div class="fields">
-          <label class="field">
-            <span>Input</span>
-            <select data-key="source">
-              <option value="camera">Paper + camera</option>
-              <option value="draw">Draw on screen</option>
-              <option value="phones">Phones draw live (your mapped shapes)</option>
-              <option value="photos">Photo submissions (phones)</option>
-              <option value="sim">Simulated paper drawing (no camera)</option>
-              <option value="image">Photo file</option>
-            </select>
-          </label>
-          <label class="field" id="fieldDevice">
-            <span>Camera</span>
-            <select id="selDevice"><option value="">Automatic (your phone if connected)</option></select>
-          </label>
-          <label class="field" id="fieldFile">
-            <span>Photo</span>
-            <input type="file" id="fileInput" accept="image/*">
-          </label>
-          <label class="field" id="fieldCapture">
-            <span>Capture</span>
-            <select data-key="camCapture">
-              <option value="live">Live, as it's drawn</option>
-              <option value="sheet">Whole sheet when placed (template boxes)</option>
-            </select>
-          </label>
-          <div class="fields-sub" id="sheetFields">
-            <p class="note">Print the sheet template (or draw the boxes yourself), have visitors draw inside the boxes, then place the finished sheet under the camera and press Submit. Each box's drawing goes to the same box on the wall, in one random colour per sheet. Uses your mapped shapes.</p>
-            <label class="field">
-              <span>Read the sheet</span>
-              <select data-key="sheetTrigger">
-                <option value="button">When I press Submit (or Enter)</option>
-                <option value="auto">Automatically, once it's placed and still</option>
-                <option value="stamp">When the stamp is held on a square</option>
-              </select>
-            </label>
-            <p class="note" id="stampNote">Stamp mode: hold the stamp (pink star sticker on top) on a square for 2 seconds. A star badge counts down 2, 1 on that box in the Camera and Paper views, then says "Remove your hand". Once the stamp is out of the camera's view, that one square goes to its wall box. Submit still reads the whole sheet.</p>
-            <button id="btnSubmitSheet" class="primary">Submit sheet <kbd>Enter</kbd></button>
-            <label class="field">
-              <span>Boxes on the sheet</span>
-              <select data-key="sheetBoxMode">
-                <option value="auto">Find them (printed or drawn)</option>
-                <option value="mark">I'll mark them (drag their corners)</option>
-              </select>
-            </label>
-            <div class="fields-sub" id="markFields">
-              <p class="note">In <b>Paper, flattened</b>, drag each box's corner dots onto the corners of its box on your sheet (or drag inside a box to move it). The dashed line inside is what's read, so the drawn box line is left out. Keep your frame on the paper locked so the boxes stay lined up.</p>
-              <button id="btnResetMarks">Place them for me</button>
-            </div>
-            <button id="btnSheetTemplate">Print sheet template</button>
-            <label class="field range">
-              <span>Pick up faint lines (pencil, fine pen) <output data-for="faintLines" data-pct></output></span>
-              <input type="range" data-key="faintLines" min="0" max="1" step="0.05">
-            </label>
-            <label class="field range">
-              <span>Each drawing's turn to glow <output data-for="sheetTurn" data-unit="s"></output></span>
-              <input type="range" data-key="sheetTurn" min="3" max="15" step="0.5">
-            </label>
-            <label class="field range">
-              <span>Clear the wall after the 5th sheet <output data-for="sheetClearAfter" data-unit="s"></output></span>
-              <input type="range" data-key="sheetClearAfter" min="5" max="120" step="5">
-            </label>
-            <p class="note" id="sheetStatus">Waiting for a sheet.</p>
-          </div>
-          <label class="check"><input type="checkbox" data-key="mirror"> Mirror image</label>
-          <button id="btnStart" class="primary">Start</button>
-        </div>
-      </details>
-
-      <details class="panel group" open>
-        <summary>Building outline</summary>
-        <div class="fields">
-          <label class="check"><input type="checkbox" data-key="outlineOn"> Use a building outline</label>
-          <div class="fields-sub" id="outlineFields">
-            <label class="field">
-              <span>Building</span>
-              <select data-key="outlineSrc">
-                <option value="door">Doorway (traced from your photo)</option>
-                <option value="shapes">My shapes (mapped on site)</option>
-                <option value="sample">Sample building</option>
-                <option value="upload">My image</option>
-              </select>
-            </label>
-            <label class="field" id="fieldBuildingFile">
-              <span>Image of the building</span>
-              <input type="file" id="buildingFile" accept="image/*">
-            </label>
-            <label class="field" id="fieldOutlineMode">
-              <span>The image is a…</span>
-              <select data-key="outlineMode">
-                <option value="photo">Photo (find the edges)</option>
-                <option value="lines">Line drawing (use its dark lines)</option>
-              </select>
-            </label>
-            <label class="field range" id="fieldOutlineDetail">
-              <span>Edge detail <output data-for="outlineDetail" data-pct></output></span>
-              <input type="range" data-key="outlineDetail" min="0" max="1" step="0.05">
-            </label>
-            <label class="field">
-              <span>Drawing limits</span>
-              <select data-key="drawLimit">
-                <option value="shape">Stay inside each shape (colouring book)</option>
-                <option value="inside">Stay inside the doorway</option>
-                <option value="free">Draw anywhere</option>
-              </select>
-            </label>
-            <label class="field range">
-              <span>Guide on drawing pad <output data-for="guideOpacity" data-pct></output></span>
-              <input type="range" data-key="guideOpacity" min="0" max="1" step="0.05">
-            </label>
-            <label class="check"><input type="checkbox" data-key="outlineOut"> Show glowing outline on output</label>
-            <label class="field range">
-              <span>Outline brightness <output data-for="outlineGlow" data-pct></output></span>
-              <input type="range" data-key="outlineGlow" min="0" max="1" step="0.05">
-            </label>
-            <button id="btnTemplate">Print paper template</button>
-            <p class="note">For paper drawing: print the template, draw on it with a dark marker. Its light-blue lines are too faint to be captured, so only your drawing is projected.</p>
-          </div>
-        </div>
-      </details>
-
-      <details class="panel group" open>
-        <summary>Paper</summary>
-        <div class="fields">
-          <div class="btn-row">
-            <button id="btnAuto">Auto-detect</button>
-            <button id="btnLock">Lock</button>
-            <button id="btnFull">Use full frame</button>
-            <button id="btnRotate">Rotate 90°</button>
-          </div>
-          <label class="field">
-            <span>Paper size</span>
-            <select data-key="paper">
-              <option value="a4">A4</option>
-              <option value="letter">US Letter</option>
-              <option value="square">Square</option>
-            </select>
-          </label>
-          <p class="note">Detection looks for a white sheet on a darker surface. Press Lock once the outline fits, so a hand at the edge can't move it.</p>
-        </div>
-      </details>
-
-      <details class="panel group" open>
-        <summary>Ink detection</summary>
-        <div class="fields">
-          <label class="field range">
-            <span>Darkness threshold <output data-for="threshold"></output></span>
-            <input type="range" data-key="threshold" min="0.12" max="0.8" step="0.01">
-          </label>
-          <label class="field range">
-            <span>Hold time <output data-for="hold" data-unit="s"></output></span>
-            <input type="range" data-key="hold" min="0.1" max="2" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Ignore paper edge <output data-for="margin" data-pct></output></span>
-            <input type="range" data-key="margin" min="0" max="0.1" step="0.005">
-          </label>
-          <label class="field range">
-            <span>Particle density <output data-for="density" data-pct></output></span>
-            <input type="range" data-key="density" min="0.1" max="1" step="0.05">
-          </label>
-          <label class="check"><input type="checkbox" data-key="ignoreSkin"> Ignore skin-coloured pixels (hands)</label>
-          <label class="check"><input type="checkbox" data-key="waitStill"> Wait until nearby movement stops (pen, hand)</label>
-          <p class="note">Ink is captured once it has stayed put for the hold time with nothing moving close to it, so the pen and hand aren't picked up.</p>
-        </div>
-      </details>
-
-      <details class="panel group" open>
-        <summary>Particles</summary>
-        <div class="fields">
-          <div class="btn-row">
-            <button id="btnCrisp">Crisp lines</button>
-            <button id="btnDreamy">Dreamy (default look)</button>
-          </div>
-          <label class="field">
-            <span>Colour</span>
-            <select data-key="colorMode">
-              <option value="ink">Ink colours</option>
-              <option value="white">White</option>
-              <option value="neon">Neon gradient</option>
-            </select>
-          </label>
-          <label class="field range">
-            <span>Shimmer <output data-for="motion" data-pct></output></span>
-            <input type="range" data-key="motion" min="0" max="1" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Wisps <output data-for="wisps" data-pct></output></span>
-            <input type="range" data-key="wisps" min="0" max="1" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Glow <output data-for="glow" data-pct></output></span>
-            <input type="range" data-key="glow" min="0" max="1" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Glow pulse <output data-for="pulse" data-pct></output></span>
-            <input type="range" data-key="pulse" min="0" max="1" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Trails <output data-for="trails" data-pct></output></span>
-            <input type="range" data-key="trails" min="0" max="1" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Brightness <output data-for="brightness" data-pct></output></span>
-            <input type="range" data-key="brightness" min="0.2" max="1.5" step="0.05">
-          </label>
-          <label class="field range">
-            <span>Draw-in time for phone drawings <output data-for="drawTime" data-unit="s"></output></span>
-            <input type="range" data-key="drawTime" min="0" max="12" step="0.5">
-          </label>
-          <label class="field range">
-            <span>Fade on clear <output data-for="fade" data-unit="s"></output></span>
-            <input type="range" data-key="fade" min="0.5" max="10" step="0.5">
-          </label>
-          <label class="field">
-            <span>Particle size</span>
-            <select data-key="size">
-              <option value="1">Fine</option>
-              <option value="2">Bold</option>
-            </select>
-          </label>
-          <label class="check"><input type="checkbox" data-key="showFrame"> Show paper outline on output</label>
-        </div>
-      </details>
 
       <p class="note foot">Keys: <kbd>Space</kbd> or <kbd>C</kbd> clears (works in this window and the output window). A USB button set to send Space works as a physical clear button. On the output window, <kbd>M</kbd> lines the picture up with the real wall: drag the corners onto it. With Draw on screen you can also draw right on the output window with the mouse.</p>
     </aside>
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=48"></script>
+  <script type="module" src="control.js?v=51"></script>
 </body>
 </html>

@@ -261,3 +261,18 @@ button.reject { background: #4a1d20; border-color: #7a2c31; }
 #btnSubmitSheet { font-size: 15px; padding: 12px; }
 #btnSubmitSheet[hidden] { display: none; }
 #btnSubmitSheet.flash { filter: brightness(1.6); }
+
+/* Simplified side panel */
+.col-side [hidden] { display: none !important; }
+.status-line { margin: 0; padding: 8px 10px; border-radius: 8px; background: #1f2229; font-size: 13px; color: var(--text); }
+.group .sub { margin: 10px 0 0; font-size: 11px; font-weight: 600; letter-spacing: 0.06em; text-transform: uppercase; color: var(--muted); }
+.group .sub:first-child { margin-top: 0; }
+.group.more summary { color: var(--muted); }
+
+/* Boxes on the sheet: its own, clearly separate section */
+.section-boxes { background: #1d1722; border-color: #5a3a5e; margin-top: 6px; margin-bottom: 6px; }
+.section-boxes summary { color: #ff9be6; }
+.section-boxes[open] summary { border-bottom-color: #5a3a5e; }
+.section-boxes .steps { margin: 0; padding-left: 18px; display: flex; flex-direction: column; gap: 6px; font-size: 13px; line-height: 1.45; color: var(--text); }
+.section-boxes .steps b { color: #ff9be6; font-weight: 600; }
+.section-boxes #btnResetMarks { width: 100%; }

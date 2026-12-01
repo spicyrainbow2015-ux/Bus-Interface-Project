@@ -32,6 +32,10 @@ try { Object.assign(S, JSON.parse(localStorage.getItem(STORE_KEY) || '{}')); } c
 if (!S.doorwayIntroduced) { S.outlineSrc = 'door'; S.outlineOn = true; S.doorwayIntroduced = true; }
 if (S.padBrush === 'dots') S.padBrush = 'spray'; // Dots brush was folded into Spray
 if (S.outlineSrc === 'boxes') S.outlineSrc = 'shapes'; // Two boxes became editable shapes
+// The operator page now offers three inputs, and paper always goes the sheet + stamp way, through the boxes
+// you mark, on your mapped shapes. Older saved choices fall back to that.
+if (!['camera', 'phones', 'draw'].includes(S.source)) S.source = 'camera';
+Object.assign(S, { camCapture: 'sheet', sheetTrigger: 'stamp', sheetBoxMode: 'mark', outlineOn: true, outlineSrc: 'shapes', drawLimit: 'shape' });
 function save() { try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {} }
 
 // ---------- Elements ----------
@@ -119,6 +123,9 @@ function updateSourceFields() {
   $('padTools').hidden = !draw || photos;
   $('subsPanel').hidden = !photos;
   $('phonesPanel').hidden = S.source !== 'phones';
+  $('boxesPanel').hidden = !sheetMode();
+  $('paperPanel').hidden = S.source !== 'camera';
+  document.querySelectorAll('[data-for-source]').forEach((el) => { el.hidden = el.dataset.forSource !== S.source; });
   $('mapPanel').hidden = !(S.outlineOn && S.outlineSrc === 'shapes');
   if (wallViewReady) updateWallView();
   if (!$('mapPanel').hidden) requestAnimationFrame(() => drawMap());
@@ -2686,7 +2693,7 @@ function sheetModeChanged() {
     updateSourceFields();
   }
   sheet.state = 'empty'; sheet.since = 0;
-  setSheetStatus(stampMode() ? (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Press the stamp on a square, then lift it.') : sheet.count ? `${sheet.count} of ${SHEETS_PER_ROUND} sheets on the wall. Place the next sheet.` : 'Waiting for a sheet.');
+  setSheetStatus(stampMode() ? (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.') : sheet.count ? `${sheet.count} of ${SHEETS_PER_ROUND} sheets on the wall. Place the next sheet.` : 'Waiting for a sheet.');
 }
 
 // Where each box sits on the sheet: its place on the wall, straightened, fitted to the paper.
@@ -3146,7 +3153,7 @@ function stampTick(now, inkCount) {
   if (onSheet) { stamp.at = at; stamp.lastSeen = now; }
   const still = stillnessMap();
   const box = onSheet ? boxNear(at) : null;
-  const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Press the stamp on a square and hold it there.');
+  const idleText = () => (sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
   if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
 
   // 1. Stamp down on a square: count down 2, 1
