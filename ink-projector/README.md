@@ -200,8 +200,9 @@ like a camera's white balance, so warm, cool, dim or bright light doesn't throw 
 and click the sticker in the Camera view. Its colour is saved, and **Stamp sticker** shows it. **Use the
 red dot** goes back to the red dot. Pale stickers work too (the colour is learned by how it differs from the
 handle around it). Only white, grey or black stickers can't be told apart from the handle.
-1. Hold the stamp on a square. A star badge appears on that box in the Camera, Input and Output views,
-   and its ring fills over **1 second**.
+1. Hold the stamp still on a box. While it's moving nothing starts (only the ghost on the wall). Once it
+   has stayed put for a moment, a badge appears on that box and its ring fills over **1 second**, with the
+   sketching sound. Moving it off before the ring is full cancels it, silently.
 2. After 1 second the badge says **Remove your hand**.
 3. Once the stamp is out of the camera's view, the badge says **Sending…**. The camera checks that the
    hand has left the square, comparing it in small patches with how it looked before the stamp came. That

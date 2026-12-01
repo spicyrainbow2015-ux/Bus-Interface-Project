@@ -3398,6 +3398,8 @@ function placeBoxesForMe() {
 // "pressed"; once the stamp is lifted away and the hand has gone, the square is read without anything on it.
 const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
 const STAMP_HOLD = 1000;  // ms the stamp stays on a square to count (the ring fills over it)
+const STAMP_SETTLE = 350; // ms it must stay put before the ring starts (moving it around doesn't start anything)
+const STAMP_MOVE = 0.035; // how far (of the sheet) it can drift while held; further and it starts again
 const boxName = (id) => (id === DESIGN_ID ? 'the design box' : (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square');
 
 // The pink star in the camera frame, as { x, y } camera pixels, or null
@@ -3759,18 +3761,28 @@ function stampTick(now, inkCount) {
     : sheet.count ? `${sheet.count} of ${roundSize()} squares on the wall. Stamp the next one.` : 'Hold the stamp on a square.');
   if (stamp.badge && stamp.badge.until && now > stamp.badge.until) stamp.badge = null; // "Sent" has shown long enough
 
-  // 1. Stamp down on a square: count down 2, 1
-  if (stamp.state === 'idle' || stamp.state === 'hover') {
+  // 1. Stamp put down on a square. While it moves around only the ghost shows; once it has stayed put for a
+  //    moment, the loading ring fills over one second with the sketching sound. Moving it off (or away)
+  //    before the ring is full cancels it, with no sound.
+  if (stamp.state === 'idle' || stamp.state === 'settle' || stamp.state === 'hover') {
+    const cancelLoading = () => { if (stamp.state === 'hover') { stamp.badge = null; stampSound.stopSketch(); sheet.justSent = 0; setSheetStatus(idleText()); } };
     if (!box) {
-      // A finger over the star for a moment doesn't cancel the countdown
-      if (stamp.state === 'hover' && now - (stamp.lastSeen || 0) < 400) return;
-      if (stamp.state === 'hover') { stamp.badge = null; stampSound.stopSketch(); }
+      // A finger over the marker for a moment doesn't cancel it
+      if (stamp.state !== 'idle' && now - (stamp.lastSeen || 0) < 400) return;
+      cancelLoading();
       stamp.state = 'idle';
       if (!(sheet.justSent && now - sheet.justSent < 4000)) setSheetStatus(idleText());
       return;
     }
-    if (stamp.state !== 'hover' || box !== stamp.box) {
-      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
+    const moved = stamp.anchor && Math.hypot(at.u - stamp.anchor.u, at.v - stamp.anchor.v) > STAMP_MOVE;
+    if (stamp.state === 'idle' || box !== stamp.box || moved) {
+      cancelLoading();
+      stamp.state = 'settle'; stamp.anchor = at; stamp.box = box; stamp.settleSince = now;
+      return;
+    }
+    if (stamp.state === 'settle') {
+      if (now - stamp.settleSince < STAMP_SETTLE) return; // still deciding where to stamp
+      stamp.state = 'hover'; stamp.hold = at; stamp.since = now;
       stampSound.startSketch(); // pencil sketching while the stamp loads
     }
     const left = STAMP_HOLD - (now - stamp.since);
@@ -3803,8 +3815,7 @@ function stampTick(now, inkCount) {
     // Already on another square: this one has been left, so send it now and start counting the new one
     if (box) {
       sendStamped(now, inkCount);
-      stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
-      stampSound.startSketch();
+      stamp.state = 'settle'; stamp.anchor = at; stamp.box = box; stamp.settleSince = now;
       return;
     }
     // The hand has gone when the square looks as it did before the stamp came (the stamp leaves no mark),
