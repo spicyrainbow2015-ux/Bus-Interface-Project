@@ -148,6 +148,14 @@ Under the camera, two views show the paper flow:
 The camera keeps looking about once a second until every box is found, or until you drag an outline
 yourself. **Place them for me** looks again.
 
+### Stamp sounds
+
+The stamp sounds like printmaking. While it's held on a square, a pencil sketches on paper, and when it
+leaves the page, the print peels off the block: a crackling tear that quickens, then a soft papery flap.
+The sounds are made live (no sound files) and play from the operator page. **Stamp sounds** (under
+Source) sets their volume; 0 turns them off. Browsers only play sound once the page has been clicked, so
+click anywhere on it once after opening.
+
 ### Brush textures
 
 The **Brush textures** switch (under Source, with Paper + camera) redraws each square sent to the wall with
@@ -163,7 +171,9 @@ its white handle. It looks for a star shape (an outline rising to about five poi
 colour, with white around it. Hands, skin and the other stickers don't match.
 
 **What makes it reliable:** the star has to be star-shaped (a tilted stamp's squashed star is stretched
-back first), have a crisp edge (shadows and smudges fade out), and sit on the white handle. Its colour is
+back first; a star too small to count points is let through only with everything else clear), have a crisp
+edge (shadows and smudges fade out), sit on the white handle, and have the stamp's black base part of the
+way round further out. Its colour is
 matched against the picture's own whites, so a change in light, or a big purple note tinting the
 camera, doesn't throw it off.
 

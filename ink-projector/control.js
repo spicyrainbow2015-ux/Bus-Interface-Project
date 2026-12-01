@@ -3,6 +3,7 @@ import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
+import { createStampSound } from './stampsound.js?v=2';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -16,7 +17,7 @@ const DEFAULTS = {
   threshold: 0.38, hold: 0.4, margin: 0.03, density: 0.7, ignoreSkin: true, waitStill: true,
   colorMode: 'ink', motion: 0.5, wisps: 0.3, glow: 0.6, trails: 0.55, brightness: 0.8, pulse: 0.4,
   fade: 3, size: '1', showFrame: false, showQr: true, autoApprove: true, drawTime: 4, partFit: 'fill',
-  camCapture: 'live', sheetTexture: false, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
+  camCapture: 'live', sheetTexture: false, stampSound: 0.7, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
 };
 const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn'];
 const OUTLINE_KEYS = ['outlineOn', 'outlineSrc', 'outlineMode', 'outlineDetail'];
@@ -99,6 +100,7 @@ document.querySelectorAll('[data-key]').forEach((el) => {
     refreshOutputs();
     if (OUTPUT_KEYS.includes(key)) sendSettings();
     if (key === 'drawSound') brushSound.volume(S.drawSound);
+    if (key === 'stampSound') stampSound.volume(S.stampSound);
     if (key === 'source') { if (pointCount) doClear(true); updateSourceFields(); start(); afterOutlineChange(); photosModeChanged(); phonesModeChanged(); sheetModeChanged(); }
     if (key === 'camCapture') { if (pointCount) doClear(true); resetBuffers(); sheetModeChanged(); }
     if (key === 'sheetTrigger' || key === 'sheetBoxMode') { sheetModeChanged(); if (rw) drawPaperAndInk(); }
@@ -830,11 +832,17 @@ function learnSticker(fd, px, py) {
   const W = fd.width, H = fd.height, d = fd.data;
   const at = (x, y) => { const j = (Math.min(H - 1, Math.max(0, y)) * W + Math.min(W - 1, Math.max(0, x))) * 4; return [d[j], d[j + 1], d[j + 2]]; };
   const chroma = ([r, g, b]) => { const s2 = r + g + b + 1; return [r / s2, g / s2]; };
-  const R = Math.max(10, Math.round(W * 0.02)); // the ring: about twice a sticker's size out
-  const ring = [];
-  for (let k = 0; k < 32; k++) ring.push(at(px + Math.round(Math.cos(k * 0.196) * R), py + Math.round(Math.sin(k * 0.196) * R)));
   const med = (arr, i) => arr.map((c) => c[i]).sort((a, b) => a - b)[arr.length >> 1];
-  const bg = [med(ring, 0), med(ring, 1), med(ring, 2)], bgc = chroma(bg);
+  // The handle: rings at a few distances from the click (the sticker can look small or big, depending on
+  // how far the camera is); the brightest one is the white handle, not the sticker or the dark base
+  let bg = null, R = 10;
+  for (const r of [6, 9, 13, 18, 25, 34]) {
+    const ring = [];
+    for (let k = 0; k < 32; k++) ring.push(at(px + Math.round(Math.cos(k * 0.196) * r), py + Math.round(Math.sin(k * 0.196) * r)));
+    const c = [med(ring, 0), med(ring, 1), med(ring, 2)];
+    if (!bg || Math.max(...c) > Math.max(...bg) + 4) { bg = c; R = r; }
+  }
+  const bgc = chroma(bg);
   const inner = [];
   const r0 = Math.max(4, Math.round(R * 0.4));
   for (let y = py - r0; y <= py + r0; y++) for (let x = px - r0; x <= px + r0; x++) {
@@ -997,6 +1005,11 @@ let padStrokeObj = null;
 // Drawing sound on this laptop when drawing on the pad (the output window plays its own when
 // drawing straight on the projection).
 const brushSound = createBrushSound();
+// Printmaking sounds for the stamp: pencil sketching while it's held, a peel when it leaves the page.
+// Browsers only play sound once the page has been clicked or a key pressed, so the first one unlocks it.
+const stampSound = createStampSound();
+stampSound.volume(S.stampSound);
+for (const ev of ['pointerdown', 'keydown']) document.addEventListener(ev, () => stampSound.unlock(), { capture: true });
 brushSound.volume(S.drawSound);
 const padArea = () => { const r = (wallOn() ? wallView : pad).getBoundingClientRect(); return { left: r.left, width: r.width }; };
 
@@ -3445,9 +3458,9 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
       if (bw > bh * 2.8 || bh > bw * 2.8 || fill < 0.42 || fill > 0.85) continue;
       // Star-shaped: going round from its middle, the edge reaches out in about five points
       const shape = starShaped(blobPts, sx / cnt, sy / cnt);
-      if (shape !== 'star') continue; // too small to see five points, or not a star: a smudge, a dot, a fingertip
+      if (!shape) continue; // big enough to judge and not a star: a fingertip, a dot, a stroke
       // About the right size for the paper: a few percent of its width
-      if (paperW && (Math.max(bw, bh) < paperW * 0.012 || Math.max(bw, bh) > paperW * 0.07)) continue;
+      if (paperW && (Math.max(bw, bh) < Math.max(5, paperW * 0.006) || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
       // (checked just outside the star and a little further out; a tilted handle shows less on one side)
       const cx = sx / cnt, cy = sy / cnt, rr = Math.max(bw, bh) * 1.1 + 2;
@@ -3480,7 +3493,26 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
       }
       const edge = eN ? eSum / eN : 0;
       if (edge < (white ? white[2] : 200) * 0.08) continue; // soft edge: a shadow, not a sticker
-      const score = ring + Math.min(1, edge / 60) * 0.5; // the whitest surround and crispest edge wins
+      // Too small to count its points (a camera far from the paper): then the white handle all round and a
+      // crisp edge have to be clear
+      if (shape === 'small' && (ring < 0.65 || edge < (white ? white[2] : 200) * 0.14)) continue;
+      // The stamp's black base: further out, past the white handle, part of the way round it's dark (a hand
+      // may cover some of it). A spot on the paper has paper all round instead.
+      let dark = 0;
+      const sz = Math.max(bw, bh), darkV = (white ? white[2] : 200) * 0.35;
+      for (const f of [2.8, 3.3, 3.8, 4.4]) {
+        let tot = 0, dk = 0;
+        for (let q = 0; q < 36; q++) {
+          const X = Math.round(cx + Math.cos(q * 0.1745) * sz * f), Y = Math.round(cy + Math.sin(q * 0.1745) * sz * f);
+          if (X < 0 || Y < 0 || X >= gw || Y >= gh) continue;
+          tot++;
+          const j = pix(X, Y);
+          if (Math.max(d[j], d[j + 1], d[j + 2]) < darkV) dk++;
+        }
+        dark = Math.max(dark, tot ? dk / tot : 0);
+      }
+      if (dark < 0.08) continue;
+      const score = ring + Math.min(1, edge / 60) * 0.5 + (shape === 'star' ? 0.3 : 0) + dark * 1.5; // whitest surround, crispest edge, clearest star, most base
       if (!best || score > best.score) best = { x: (cx + 0.5) * st, y: (cy + 0.5) * st, ring, r: rr * st, score };
     }
   }
@@ -3540,7 +3572,7 @@ function stickerColor(white) {
   }
   // How close a pixel's colour must be: about half the way to the handle's colour (pale stickers get a
   // tight match, strong colours a looser one)
-  const tol = Math.min(0.05, Math.max(0.016, (S.stampContrast || 0.08) * 0.55));
+  const tol = Math.min(0.035, Math.max(0.016, (S.stampContrast || 0.06) * 0.55));
   return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
@@ -3649,13 +3681,14 @@ function stampTick(now, inkCount) {
     if (!box) {
       // A finger over the star for a moment doesn't cancel the countdown
       if (stamp.state === 'hover' && now - (stamp.lastSeen || 0) < 400) return;
-      if (stamp.state === 'hover') stamp.badge = null;
+      if (stamp.state === 'hover') { stamp.badge = null; stampSound.stopSketch(); }
       stamp.state = 'idle';
       if (!(sheet.justSent && now - sheet.justSent < 4000)) setSheetStatus(idleText());
       return;
     }
     if (stamp.state !== 'hover' || box !== stamp.box) {
       stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
+      stampSound.startSketch(); // pencil sketching while the stamp loads
     }
     const left = STAMP_HOLD - (now - stamp.since);
     if (left > 0) {
@@ -3665,6 +3698,7 @@ function stampTick(now, inkCount) {
       return;
     }
     stamp.state = 'pressed'; stamp.goneSince = 0;
+    stampSound.stopSketch();
     stamp.badge = { box, text: 'Remove your hand', progress: 1 };
     setSheetStatus(`${boxName(box)} is stamped. Remove your hand.`);
     return;
@@ -3675,6 +3709,7 @@ function stampTick(now, inkCount) {
     if (!stamp.goneSince) { stamp.goneSince = now; return; }
     if (now - stamp.goneSince < 180) return; // a finger over the star for a moment isn't leaving
     stamp.state = 'lifted'; stamp.liftedAt = now; stamp.cleanFor = stamp.calmFor = 0;
+    stampSound.peel(); // the print peeling off the block
     stamp.badge = { box: stamp.box, text: 'Sending…', progress: 1 };
     setSheetStatus(`Sending ${boxName(stamp.box)}…`);
     return;
@@ -3686,6 +3721,7 @@ function stampTick(now, inkCount) {
     if (box) {
       sendStamped(now, inkCount);
       stamp.state = 'hover'; stamp.hold = at; stamp.since = now; stamp.box = box;
+      stampSound.startSketch();
       return;
     }
     // The hand has gone when the square looks as it did before the stamp came (the stamp leaves no mark),
