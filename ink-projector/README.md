@@ -159,6 +159,17 @@ live (no sound files) and play from the operator page. **Stamp sounds** (under S
 (0 turns them off), and **▶ Try it** plays all three. Browsers only play sound once the page has been clicked,
 so click anywhere on it once after opening.
 
+### Wall music
+
+Each box on the wall plays a toy-piano phrase in time with its drawing's glow, and loops with it. Every
+time a box's turn comes round, the chord rolls as the middle lights up, two bouncy notes hop as the wave
+spreads, the chord echoes softly as it reaches the edges, and a little sparkle plays at the corners. Boxes 1
+to 4 play D, A, B minor and E, up high, all from one scale (D E F# A B), so the four loops sound good
+together however they overlap. Each box keeps the rhythm from when its first drawing arrived (as the output
+does), so the loops drift against each other. It plays from the operator page, follows **Each drawing's
+turn to glow**, and stops when the wall clears. **Wall music** (under Source) sets the volume (0 turns it
+off), and **▶ Try it** plays the four boxes coming in one by one.
+
 ### Brush textures
 
 The **Brush textures** switch (under Source, with Paper + camera) redraws each square sent to the wall with
