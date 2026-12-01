@@ -176,9 +176,10 @@ yourself. **Place them for me** looks again.
 The stamp sounds like printmaking. While it's held still on a box (loading), a pencil draws continuously in
 loops. When the print appears on the wall, the print peels off the block (a tacky crackle that quickens,
 then a soft papery flap), and as its glow blooms, a bit of magic: sparkles climbing a sweet scale into a
-soft bell chord. Inking the stamp from the design box plays the peel too. The sounds are made live (no
+soft bell chord. Inking the stamp from the design box has its own juicy, wet sound: a squelch as it sinks into the ink,
+a few glossy blups, and a sticky pull as it comes away. The sounds are made live (no
 sound files) and play from the operator page. **Stamp sounds** (under Source) sets their volume (0 turns
-them off), and **▶ Try it** plays all three. Browsers only play sound once the page has been clicked, so
+them off), and **▶ Try it** plays them all in order. Browsers only play sound once the page has been clicked, so
 click anywhere on it once after opening.
 
 ### Brush textures

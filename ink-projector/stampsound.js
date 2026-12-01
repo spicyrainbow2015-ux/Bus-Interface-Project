@@ -4,6 +4,8 @@
 //             sway (at two slightly different speeds, so it never repeats like a machine).
 //   lifting — when the stamp leaves the page: the print peeling off the block. A tacky crackle that
 //             quickens and rises as the paper comes away, then a soft papery flap.
+//   inked   — when the stamp is inked from the design box: juicy and wet, a squelch, glossy ink blups and a
+//             sticky pull as it comes away.
 //   appear  — when the drawing shows up on the wall: a bit of magic. Sparkles climbing a sweet scale,
 //             blooming into a soft bell chord with a shimmering, airy tail.
 
@@ -157,6 +159,29 @@ export function createStampSound() {
     noise(t + dur, 0.12, out, { type: 'lowpass', f: 700, peak: 1.4, attack: 0.012 });
   }
 
+  // Inking the stamp: juicy and wet. A squelch as the stamp sinks into the ink (a low, resonant swish
+  // sweeping down), a few glossy blups of ink bubbles, and a sticky, tacky pull as it lifts away
+  function blup(t, f0, f1, out, peak, len) {
+    const o = ctx.createOscillator(), g = ctx.createGain();
+    o.type = 'sine';
+    o.frequency.setValueAtTime(f0, t);
+    o.frequency.exponentialRampToValueAtTime(f1, t + len);
+    envelope(g.gain, t, peak, 0.006, len);
+    o.connect(g).connect(out);
+    o.start(t); o.stop(t + len + 0.05);
+  }
+  function ink(t, out) {
+    // the squelch: wet noise through a tight, ringing band that slides down (thick ink being pressed)
+    noise(t, 0.32, out, { type: 'bandpass', f: 1400, f2: 320, q: 4.5, peak: 2.4, attack: 0.03 });
+    noise(t, 0.28, out, { type: 'lowpass', f: 900, f2: 300, q: 0.7, peak: 0.6, attack: 0.02 });
+    // glossy bubbles popping in the ink, rising in pitch like little blups
+    const at = [0.05, 0.14, 0.21, 0.33];
+    at.forEach((dt, k) => blup(t + dt + rnd(0, 0.02), rnd(160, 240) * (1 + k * 0.12), rnd(380, 560) * (1 + k * 0.1), out, 0.5 - k * 0.07, rnd(0.05, 0.08)));
+    // the tacky pull as it comes away: a short sticky crackle and a soft smack
+    noise(t + 0.34, 0.22, out, { buf: 'tack', f: 1600, f2: 3200, q: 0.8, peak: 1.3, attack: 0.04, rate: 0.8, rate2: 1.4 });
+    blup(t + 0.52, 260, 120, out, 0.45, 0.07);
+  }
+
   const ST = () => STYLES.pencil;
 
   return {
@@ -211,6 +236,14 @@ export function createStampSound() {
       magic(ctx.currentTime + 0.01 + delay, out);
       setTimeout(() => { try { out.disconnect(); } catch {} }, 3000 + delay * 1000);
     },
+    // Inking the stamp from the design box
+    inked() {
+      if (vol <= 0 || !ensure()) return;
+      const out = ctx.createGain();
+      out.connect(master);
+      ink(ctx.currentTime + 0.01, out);
+      setTimeout(() => { try { out.disconnect(); } catch {} }, 1500);
+    },
     // The print coming off the block as it appears on the wall: the peel, then the magic as its glow blooms
     printed() { this.peel(); this.appear(0.45); },
 
@@ -220,10 +253,13 @@ export function createStampSound() {
       this.stopSketch();
       this.startSketch();
       clearTimeout(this._p1); clearTimeout(this._p2);
+      // loading on the design box, inked; then loading on a box, printed
+      clearTimeout(this._p3); clearTimeout(this._p4); clearTimeout(this._p5);
       this._p1 = setTimeout(() => this.stopSketch(), HOLD * 1000);
-      this._p2 = setTimeout(() => this.peel(), HOLD * 1000 + 450);
-      clearTimeout(this._p3);
-      this._p3 = setTimeout(() => this.appear(), HOLD * 1000 + 900);
+      this._p2 = setTimeout(() => this.inked(), HOLD * 1000 + 300);
+      this._p3 = setTimeout(() => this.startSketch(), HOLD * 1000 + 1400);
+      this._p4 = setTimeout(() => this.stopSketch(), HOLD * 2000 + 1400);
+      this._p5 = setTimeout(() => this.printed(), HOLD * 2000 + 1700);
     },
   };
 }

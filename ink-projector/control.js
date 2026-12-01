@@ -3,7 +3,7 @@ import { createSim } from './sim.js';
 import { BRUSHES, createStroke } from './brushes.js';
 import { createBrushSound } from './brushsound.js';
 import { texturize } from './texture.js?v=5';
-import { createStampSound } from './stampsound.js?v=11';
+import { createStampSound } from './stampsound.js?v=12';
 
 const $ = (id) => document.getElementById(id);
 const CH = new BroadcastChannel('ink-projector-v1');
@@ -3879,7 +3879,7 @@ function inkDesign(now) {
   stampDesign = { pts, hex };
   drawDesignThumb();
   sendGhostDesign();
-  stampSound.peel(); // the design coming up onto the stamp
+  stampSound.inked(); // a juicy squelch of ink as the design comes up onto the stamp
   stamp.badge = { box: DESIGN_ID, text: 'Inked', progress: 1, until: now + 2000 };
   setSheetStatus('Your stamp is inked. Now stamp it anywhere inside the four boxes.');
   sheet.justSent = now;
