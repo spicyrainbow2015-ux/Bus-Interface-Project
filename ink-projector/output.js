@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 36; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 37; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -514,7 +514,7 @@ function drawGhost(t) {
     ctx.fillStyle = g; ctx.fillRect(toX(p.x) - r, toY(p.y) - r, 2 * r, 2 * r);
   }
   // the ghost of the design, brighter as the hold fills
-  if (ghost.rect && ghost.cv && fade > 0) {
+  if (ghost.rect && ghost.cv && fade > 0 && ghost.state !== 'done') { // (once printed, the print itself shows there)
     const r = ghost.rect, x = toX(r.x), y = toY(r.y), w = r.w * layout.w * sx, h = r.h * layout.h * sy;
     const a = (0.16 + 0.5 * ghost.progress) * fade;
     ctx.globalAlpha = a * 0.8;
@@ -526,6 +526,18 @@ function drawGhost(t) {
   }
   // Held still: a ring around the print fills over the second (like the operator's badge); full, it
   // pulses outwards with "Lift" so the visitor knows to take their hand off
+  // Printed on the hold: the full ring flashes and spreads out as the print lands, then is gone
+  if (ghost.rect && fade > 0 && ghost.state === 'done') {
+    const r = ghost.rect, cxp = toX(r.x + r.w / 2), cyp = toY(r.y + r.h / 2);
+    const R = Math.max(r.w * layout.w * sx, r.h * layout.h * sy) * 0.62, lw = Math.max(2, R * 0.07);
+    const k = Math.min(1, (t - ghost.stateSince) / 0.6);
+    if (k < 1) {
+      ctx.globalAlpha = fade * (1 - k);
+      ctx.strokeStyle = 'rgba(255,236,210,1)';
+      ctx.lineWidth = lw * (1 - k * 0.6);
+      ctx.beginPath(); ctx.arc(cxp, cyp, R * (1 + k * 0.5), 0, Math.PI * 2); ctx.stroke();
+    }
+  }
   if (ghost.rect && fade > 0 && (ghost.state === 'loading' || ghost.state === 'ready')) {
     const r = ghost.rect, cxp = toX(r.x + r.w / 2), cyp = toY(r.y + r.h / 2);
     const R = Math.max(r.w * layout.w * sx, r.h * layout.h * sy) * 0.62, lw = Math.max(2, R * 0.07);

@@ -163,9 +163,10 @@ yourself. **Place them for me** looks again.
    to start). Prints stay inside their box.
    Once the stamp is inked, the wall shows a faint ghost of the design wherever the stamp is over a box,
    with a soft trail as it moves, brightening through the one-second hold, so you can see where it will
-   print before committing. Held still, a ring around it fills over the second (as on the operator page);
-   when it's full the ring pulses outwards and **Lift** appears under it, so the visitor knows to take
-   their hand off.
+   print before committing. Held still, a ring around it fills over the second (as on the operator page),
+   and when it's full the print lands right there, no lift needed: the ring flashes outwards, with the
+   peel and the magic. One hold makes one print; move or lift the stamp to print again. (Inking still
+   needs the lift, since the stamp covers the design it reads.)
 4. Stamp as many times as you like; each print glows on its own clock, and slowly drifts around inside its
    box, bumping off the box's edges. **Prints drift and bump off their box's edges** sets how fast (0 keeps
    them still). After 20 prints the wall clears

@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 36;
+const BUILD = 37;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -3766,7 +3766,7 @@ function stampTick(now, inkCount) {
   // 1. Stamp put down on a square. While it moves around only the ghost shows; once it has stayed put for a
   //    moment, the loading ring fills over one second with the sketching sound. Moving it off (or away)
   //    before the ring is full cancels it, with no sound.
-  if (stamp.state === 'idle' || stamp.state === 'settle' || stamp.state === 'hover') {
+  if (stamp.state === 'idle' || stamp.state === 'settle' || stamp.state === 'hover' || stamp.state === 'held') {
     const cancelLoading = () => { if (stamp.state === 'hover') { stamp.badge = null; stampSound.stopSketch(); sheet.justSent = 0; setSheetStatus(idleText()); } };
     if (!box) {
       // A finger over the marker for a moment doesn't cancel it
@@ -3782,6 +3782,7 @@ function stampTick(now, inkCount) {
       stamp.state = 'settle'; stamp.anchor = at; stamp.box = box; stamp.settleSince = now;
       return;
     }
+    if (stamp.state === 'held') return; // printed on this hold: lift or move it to print again
     if (stamp.state === 'settle') {
       if (now - stamp.settleSince < STAMP_SETTLE) return; // still deciding where to stamp
       stamp.state = 'hover'; stamp.hold = at; stamp.since = now;
@@ -3794,8 +3795,16 @@ function stampTick(now, inkCount) {
       setSheetStatus(designMode() && !S.designChosen ? 'Inking from this box… hold it' : `Stamp on ${boxName(box)}… hold it`);
       return;
     }
-    stamp.state = 'pressed'; stamp.goneSince = 0;
     stampSound.stopSketch();
+    // Printing lands on the hold itself: it only needs where the stamp is, not a clear view of the box.
+    // (Inking still needs the lift: the stamp covers the design it reads.)
+    if (designMode() && S.designChosen && box !== DESIGN_ID) {
+      stamp.cleanFor = stamp.calmFor = 0;
+      printDesign(now, box, stamp.hold || at);
+      stamp.state = 'held'; stamp.heldAt = now;
+      return;
+    }
+    stamp.state = 'pressed'; stamp.goneSince = 0;
     stamp.badge = { box, text: 'Remove your hand', progress: 1 };
     setSheetStatus(`${boxName(box)} is stamped. Remove your hand.`);
     return;
@@ -3925,7 +3934,7 @@ function printDesign(now, boxId, at) {
   if (sheet.count >= total) {
     sheet.clearTimer = setTimeout(() => { sheet.clearTimer = 0; doClear(true); }, S.sheetClearAfter * 1000);
     setSheetStatus(`Print ${sheet.count} of ${total}. The wall clears in ${S.sheetClearAfter} s.`);
-  } else setSheetStatus(`Print ${sheet.count} of ${total}. Stamp again anywhere, or ink a new design.`);
+  } else setSheetStatus(`Print ${sheet.count} of ${total}. Move or lift the stamp to print again, or ink a new design.`);
   sheet.justSent = now;
 }
 
@@ -3975,9 +3984,10 @@ function sendStampGhost(box, at, now) {
     return;
   }
   const loading = stamp.state === 'hover' && stamp.box === box, ready = stamp.state === 'pressed' && stamp.box === box;
-  const progress = loading ? Math.min(1, (now - stamp.since) / STAMP_HOLD) : ready ? 1 : 0;
-  // moving: just the ghost; loading: the ring filling; ready: full ring and "lift" (same as the operator's badge)
-  CH.postMessage({ type: 'stampGhost', rect: place.rect, progress, state: ready ? 'ready' : loading ? 'loading' : 'moving' });
+  const done = stamp.state === 'held' && stamp.box === box;
+  const progress = loading ? Math.min(1, (now - stamp.since) / STAMP_HOLD) : ready || done ? 1 : 0;
+  // moving: just the ghost; loading: the ring filling; ready: full ring and "lift"; done: printed on the hold
+  CH.postMessage({ type: 'stampGhost', rect: place.rect, progress, state: done ? 'done' : ready ? 'ready' : loading ? 'loading' : 'moving' });
   ghostShown = true;
 }
 // The design, for the ghost (a lighter copy: a few thousand points is plenty)
