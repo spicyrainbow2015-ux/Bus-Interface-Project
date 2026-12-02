@@ -174,6 +174,12 @@ yourself. **Place them for me** looks again.
 
 **Send a square** is the earlier way: stamping a box sends the drawing in that box to its wall box.
 
+**Box proportions follow the wall.** Each box's **Width ÷ height** now follows its mapped corners
+automatically (after you drag or nudge them), so drawings and prints keep their real shape in every box: a
+smaller, wider box gets a smaller, wider picture, never a squeezed one. Typing a value yourself keeps yours;
+**Match the wall** goes back to following the corners. The **Output preview** shows the boxes where they're
+mapped, like the wall.
+
 ### Stamp sounds
 
 The stamp sounds like printmaking. While it's held still on a box (loading), a pencil draws continuously in

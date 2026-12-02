@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 38; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 39; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -760,7 +760,8 @@ const managed = () => mapParts.parts.some((p) => p.quad);
 let opGuides = false; // operator's "Show guides on the wall"
 const showGuides = () => mapMode || opGuides;
 const quadOf = (p) => p.quad || (saved() && saved()[p.id]) || defaultQuad(p);
-const isMapped = () => !PREVIEW && (showGuides() || managed() || (saved() && Object.keys(saved()).length > 0));
+// (the operator's preview shows the boxes where they're mapped too, so it looks like the wall)
+const isMapped = () => (PREVIEW ? managed() : showGuides() || managed() || (saved() && Object.keys(saved()).length > 0));
 
 function setParts(sig, parts, guides) {
   if (!parts || !parts.length) return;

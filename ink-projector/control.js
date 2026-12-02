@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 38;
+const BUILD = 39;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -2309,6 +2309,7 @@ function noteScreen(w, h) {
   screenSize = { w, h };
   S.screenSize = screenSize;
   save();
+  if (autoMatchAspects()) { shapesRelaid(); return; } // the projector's shape changed, so the boxes' proportions did
   drawMap();
   syncShapesSoon();
 }
@@ -2404,7 +2405,12 @@ mapCv.addEventListener('pointermove', (e) => {
   sh.quad = mapDrag.orig.map(([x, y], i) => (mapDrag.corner === -1 || mapDrag.corner === i ? [x + du, y + dv] : [x, y]));
   shapesMoved();
 });
-['pointerup', 'pointercancel'].forEach((t) => mapCv.addEventListener(t, () => { if (mapDrag) { mapDrag = null; save(); } }));
+['pointerup', 'pointercancel'].forEach((t) => mapCv.addEventListener(t, () => {
+  if (!mapDrag) return;
+  mapDrag = null;
+  if (autoMatchAspects()) shapesRelaid(); // its proportions follow the corners you just moved
+  else save();
+}));
 mapCv.addEventListener('keydown', (e) => {
   const arrows = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] };
   const a = arrows[e.code];
@@ -2417,7 +2423,11 @@ mapCv.addEventListener('keydown', (e) => {
   sh.quad[mapSel.corner] = [p[0] + (a[0] * step) / screenSize.w, p[1] + (a[1] * step) / screenSize.h];
   shapesMoved();
   save();
+  // its proportions follow once you've stopped nudging
+  clearTimeout(nudgeTimer);
+  nudgeTimer = setTimeout(() => { if (autoMatchAspects()) shapesRelaid(); }, 600);
 });
+let nudgeTimer = 0;
 window.addEventListener('resize', () => drawMap());
 
 // Corners moved: the wall follows right away; phones get the new map shortly after
@@ -2461,6 +2471,19 @@ function wallAspect(sh) {
   return (d(q[0], q[1]) + d(q[3], q[2])) / Math.max(1, d(q[0], q[3]) + d(q[1], q[2]));
 }
 
+// Each box takes its proportions from how it's mapped on the wall, so what lands in it isn't squeezed or
+// stretched (a smaller, wider box gets wider drawings). Typing a Width ÷ height yourself keeps yours.
+// Returns true if any box changed.
+function autoMatchAspects() {
+  let changed = false;
+  for (const sh of S.shapes) {
+    if (sh.aspectManual || !sh.quad) continue;
+    const a = Math.round(wallAspect(sh) * 100) / 100;
+    if (a > 0.05 && Math.abs(a - sh.aspect) > 0.02) { sh.aspect = Math.min(10, a); changed = true; }
+  }
+  return changed;
+}
+
 function renderShapeList() {
   const box = $('shapeList');
   box.innerHTML = '';
@@ -2481,9 +2504,10 @@ function renderShapeList() {
       const v = parseFloat(aspect.value);
       if (!(v > 0.05)) { aspect.value = (+sh.aspect).toFixed(2); return; }
       sh.aspect = Math.min(10, v);
+      sh.aspectManual = true; // yours now: it no longer follows the corners
       shapesRelaid();
     });
-    row.querySelector('.shape-match').addEventListener('click', () => { sh.aspect = Math.round(wallAspect(sh) * 100) / 100; shapesRelaid(); });
+    row.querySelector('.shape-match').addEventListener('click', () => { sh.aspectManual = false; sh.aspect = Math.round(wallAspect(sh) * 100) / 100; shapesRelaid(); });
     const del = row.querySelector('.shape-del');
     del.disabled = S.shapes.length < 2;
     del.addEventListener('click', () => { S.shapes = S.shapes.filter((x) => x !== sh); shapesRelaid(); });
@@ -2503,6 +2527,7 @@ $('btnAddShape').addEventListener('click', () => {
 });
 
 function initShapes() {
+  if (autoMatchAspects()) { save(); try { buildOutline(); } catch {} } // boxes mapped before this followed their corners
   renderShapeList();
   drawMap();
 }
