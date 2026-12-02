@@ -3645,7 +3645,9 @@ function stickerColor(white) {
   const cr = R / sum, cg = G / sum;
   // How close a pixel's colour must be: about half the way to the handle's colour (pale stickers get a
   // tight match, strong colours a looser one)
-  const tol = Math.min(0.09, Math.max(0.016, (contrast || 0.06) * 0.55)); // a strong colour (the red dot) can be matched loosely: skin, the pink note and the orange stickers are far from it
+  // a strong colour (the red dot) can be matched loosely: skin, the pink note and the orange stickers are far
+  // from it, and bright light washes it out towards pink
+  const tol = Math.min(0.13, Math.max(0.016, (contrast || 0.06) * 0.55));
   return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
