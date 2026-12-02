@@ -146,6 +146,10 @@
               </div>
               <div class="btn-row"><button id="btnPickDesign">Pick the design box</button></div>
               <label class="field range">
+                <span>Prints drift and bump off their box's edges <output data-for="printDrift" data-pct></output></span>
+                <input type="range" data-key="printDrift" min="0" max="1" step="0.05">
+              </label>
+              <label class="field range">
                 <span>Print size (of a box's width) <output data-for="printSize" data-pct></output></span>
                 <input type="range" data-key="printSize" min="0.1" max="0.6" step="0.01">
               </label>
@@ -353,6 +357,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=112"></script>
+  <script type="module" src="control.js?v=113"></script>
 </body>
 </html>

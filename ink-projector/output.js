@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 35; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 36; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -48,11 +48,40 @@ const showOn = new Uint8Array(65536), showActive = new Uint8Array(65536);
 const showT0 = new Float32Array(65536), showCx = new Float32Array(65536), showCy = new Float32Array(65536);
 const showRx = new Float32Array(65536), showRy = new Float32Array(65536);
 const boxes = new Map();  // box id -> { list: [gid], epoch }
+// Prints drifting inside their box: each print's offset (dX, dY), speed (vX, vY) and the room it has to move
+// before its edge meets the box's edge (lo/hi), all in the wall's 0..1 units. They glide slowly and bounce off
+// the box's edges.
+const dX = new Float32Array(65536), dY = new Float32Array(65536), vX = new Float32Array(65536), vY = new Float32Array(65536);
+const loX = new Float32Array(65536), hiX = new Float32Array(65536), loY = new Float32Array(65536), hiY = new Float32Array(65536);
+const drifting = new Set();
+function startDrift(gid, rect, bounds) {
+  if (!bounds) return;
+  loX[gid] = bounds.x - rect.x; hiX[gid] = bounds.x + bounds.w - (rect.x + rect.w);
+  loY[gid] = bounds.y - rect.y; hiY[gid] = bounds.y + bounds.h - (rect.y + rect.h);
+  dX[gid] = dY[gid] = 0;
+  const a = Math.random() * Math.PI * 2;
+  vX[gid] = Math.cos(a); vY[gid] = Math.sin(a); // direction; the speed is a setting
+  drifting.add(gid);
+}
+function stepDrift(dt) {
+  if (!drifting.size) return;
+  const sp = (S.printDrift ?? 0.4) * 0.03; // at 100%: 3% of the wall per second
+  for (const g of drifting) {
+    if (!showOn[g]) { drifting.delete(g); dX[g] = dY[g] = 0; continue; }
+    dX[g] += vX[g] * sp * dt; dY[g] += vY[g] * sp * dt;
+    // bump: the print's edge met the box's edge, so it turns back
+    if (dX[g] < loX[g]) { dX[g] = loX[g]; vX[g] = Math.abs(vX[g]); }
+    if (dX[g] > hiX[g]) { dX[g] = hiX[g]; vX[g] = -Math.abs(vX[g]); }
+    if (dY[g] < loY[g]) { dY[g] = loY[g]; vY[g] = Math.abs(vY[g]); }
+    if (dY[g] > hiY[g]) { dY[g] = hiY[g]; vY[g] = -Math.abs(vY[g]); }
+  }
+}
 let lastT = performance.now() / 1000;
 
-function addSheetDrawing({ group, box, rect }) {
+function addSheetDrawing({ group, box, rect, bounds }) {
   const gid = groupId(group);
   if (!gid || !rect) return;
+  startDrift(gid, rect, bounds);
   let b = boxes.get(box);
   if (!b) { b = { list: [], epoch: lastT }; boxes.set(box, b); }
   if (b.list.includes(gid)) return;
@@ -273,7 +302,8 @@ function step(dt, t) {
     }
     if (s === 1) {
       alive++;
-      const hx = ox + nx[i] * lw, hy = oy + ny[i] * lh;
+      const g = grp[i];
+      const hx = ox + (nx[i] + dX[g]) * lw, hy = oy + (ny[i] + dY[g]) * lh; // (plus its print's drift)
       const ph = seed[i] * 6.2832;
       const tx = hx + (Math.sin(t * 1.7 + ph) * 0.6 + flowX(hx, hy, t, inv)) * amp;
       const ty = hy + (Math.cos(t * 1.3 + ph * 1.3) * 0.6 + flowY(hx, hy, t, inv)) * amp;
@@ -531,6 +561,7 @@ function frame(now) {
   last = now;
   const t = now / 1000;
   lastT = t;
+  stepDrift(dt);
   step(dt, t);
   if (boxes.size) updateShows(t);
   render(t);

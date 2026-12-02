@@ -17,9 +17,9 @@ const DEFAULTS = {
   threshold: 0.38, hold: 0.4, margin: 0.03, density: 0.7, ignoreSkin: true, waitStill: true,
   colorMode: 'ink', motion: 0.5, wisps: 0.3, glow: 0.6, trails: 0.55, brightness: 0.8, pulse: 0.4,
   fade: 3, size: '1', showFrame: false, showQr: true, autoApprove: true, drawTime: 4, partFit: 'fill',
-  camCapture: 'live', sheetTexture: false, stampSound: 0.7, stampAction: 'design', printSize: 0.25, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
+  camCapture: 'live', sheetTexture: false, stampSound: 0.7, stampAction: 'design', printSize: 0.25, printDrift: 0.4, sheetTurn: 6, sheetClearAfter: 30, faintLines: 0.6, sheetTrigger: 'button', sheetBoxMode: 'auto', sheetBoxes: null,
 };
-const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn'];
+const OUTPUT_KEYS = ['colorMode', 'motion', 'wisps', 'glow', 'pulse', 'trails', 'brightness', 'fade', 'size', 'showFrame', 'outlineGlow', 'padBrush', 'padSize', 'drawSound', 'sheetTurn', 'printDrift'];
 const OUTLINE_KEYS = ['outlineOn', 'outlineSrc', 'outlineMode', 'outlineDetail'];
 const PAPER_RATIO = { a4: 1.4142, letter: 1.2941, square: 1 };
 const LONG_SIDE = 480;
@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 35;
+const BUILD = 36;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -1131,7 +1131,7 @@ function sendSync(to) {
     if (pts.length) groups.push({ group, pts });
   }
   CH.postMessage({ type: 'sync', to, aspect: rw && rh ? rw / rh : PAPER_RATIO[S.paper], res: Math.max(rw, rh) || LONG_SIDE, pts: all, groups });
-  for (const [group, sc] of sheetChunks) CH.postMessage({ type: 'sheet', to, group, box: sc.box, rect: sc.rect });
+  for (const [group, sc] of sheetChunks) CH.postMessage({ type: 'sheet', to, group, box: sc.box, rect: sc.rect, bounds: sc.bounds });
   CH.postMessage(settingsMsg());
 }
 
@@ -3911,10 +3911,11 @@ function printDesign(now, boxId, at) {
   sheet.count++;
   const group = `print:${sheet.n}`;
   const rect = { x: p.x + (cu - sw / 2) * p.w, y: p.y + (cv - shh / 2) * p.h, w: sw * p.w, h: shh * p.h };
-  sheetChunks.set(group, { pts: arr, box: group, rect });
+  const bounds = { x: p.x, y: p.y, w: p.w, h: p.h }; // its wall box: the print drifts inside and bumps off its edges
+  sheetChunks.set(group, { pts: arr, box: group, rect, bounds });
   pointCount += arr.length / 5;
   // each print is its own "box" for the glow, so every print stays lit and pulses on its own clock
-  CH.postMessage({ type: 'sheet', group, box: group, rect });
+  CH.postMessage({ type: 'sheet', group, box: group, rect, bounds });
   CH.postMessage({ type: 'add', aspect: rw / rh, res: Math.max(rw, rh), pts: arr, group });
   stampSound.printed(); // the peel as the print appears, then the magic as it glows
   stamp.badge = { box: boxId, text: 'Printed', progress: 1, until: now + 1500 };

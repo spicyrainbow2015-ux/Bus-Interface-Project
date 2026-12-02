@@ -166,7 +166,9 @@ yourself. **Place them for me** looks again.
    print before committing. Held still, a ring around it fills over the second (as on the operator page);
    when it's full the ring pulses outwards and **Lift** appears under it, so the visitor knows to take
    their hand off.
-4. Stamp as many times as you like; each print glows on its own clock. After 20 prints the wall clears
+4. Stamp as many times as you like; each print glows on its own clock, and slowly drifts around inside its
+   box, bumping off the box's edges. **Prints drift and bump off their box's edges** sets how fast (0 keeps
+   them still). After 20 prints the wall clears
    (after **Clear the wall after a full round**). Ink a new design any time.
 
 **Send a square** is the earlier way: stamping a box sends the drawing in that box to its wall box.
