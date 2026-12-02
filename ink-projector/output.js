@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 37; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 38; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -516,7 +516,7 @@ function drawGhost(t) {
   // the ghost of the design, brighter as the hold fills
   if (ghost.rect && ghost.cv && fade > 0 && ghost.state !== 'done') { // (once printed, the print itself shows there)
     const r = ghost.rect, x = toX(r.x), y = toY(r.y), w = r.w * layout.w * sx, h = r.h * layout.h * sy;
-    const a = (0.16 + 0.5 * ghost.progress) * fade;
+    const a = (0.3 + 0.6 * ghost.progress) * fade; // clearly visible while moving, nearly full as the hold completes
     ctx.globalAlpha = a * 0.8;
     ctx.filter = `blur(${Math.max(2, Math.round(6 * cw / 1920))}px)`;
     ctx.drawImage(ghost.cv, x, y, w, h);
