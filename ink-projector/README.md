@@ -158,6 +158,9 @@ yourself. **Place them for me** looks again.
 2. Holding the stamp on the design box for half a second (quicker than printing), then lifting it, inks it: the drawing is read, trimmed to the drawing,
    and given one random colour (and a brush texture, if that's on). The preview next to the instructions
    shows the design on the stamp now.
+   The wall shows this too, centred among the boxes: a pink ring fills with **Inking…** while it's held,
+   then **Remove your hand**, **Reading your design…** once the hand is gone, and **Inked! Now stamp a box**
+   with the design in the middle (or **Nothing drawn here** if the box was empty).
 3. Holding the stamp anywhere inside one of the four boxes prints the design on the wall at that spot in
    the matching wall box. **Print size** sets how big a print is, as a share of a box's width (a quarter
    to start). Prints stay inside their box.

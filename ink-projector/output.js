@@ -5,7 +5,7 @@ import { solveHomography } from './vision.js';
 import { createBrushSound } from './brushsound.js';
 
 const PREVIEW = new URLSearchParams(location.search).has('preview');
-const BUILD = 39; // must match control.js; a newer operator makes this window reload (see 'settings')
+const BUILD = 40; // must match control.js; a newer operator makes this window reload (see 'settings')
 if (PREVIEW) document.body.classList.add('preview');
 const CH = new BroadcastChannel('ink-projector-v1');
 const ID = Math.random().toString(36).slice(2);
@@ -577,6 +577,7 @@ function frame(now) {
   step(dt, t);
   if (boxes.size) updateShows(t);
   render(t);
+  drawInkCue(t);
 }
 requestAnimationFrame(frame);
 
@@ -648,6 +649,8 @@ CH.onmessage = ({ data: m }) => {
     }
     Object.assign(S, m.settings);
     try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch {}
+  } else if (m.type === 'inkCue') {
+    setInkCue(m);
   } else if (m.type === 'stampDesign') {
     setGhostDesign(m.pts);
   } else if (m.type === 'stampGhost') {
@@ -739,6 +742,76 @@ document.body.insertBefore(layer, canvas.nextSibling);
 const ui = document.createElement('canvas');
 ui.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;display:none;cursor:default';
 document.body.append(ui);
+
+// ---------- Inking cue ----------
+// Inking happens on the design box, which isn't on the wall, so the wall shows it in the middle of the boxes:
+// a ring filling while the stamp is held, "Remove your hand" when it's full, "Reading your design…", then the
+// design itself with "Inked!" (or "Nothing drawn here").
+const cueCv = document.createElement('canvas');
+cueCv.style.cssText = 'position:fixed;inset:0;width:100vw;height:100vh;pointer-events:none';
+document.body.append(cueCv);
+const cuectx = cueCv.getContext('2d');
+const inkCue = { state: null, progress: 0, since: 0, seen: -1 };
+function setInkCue(m) {
+  const t = performance.now() / 1000;
+  if (m.state !== inkCue.state) inkCue.since = t;
+  inkCue.state = m.state; inkCue.progress = m.progress || 0; inkCue.seen = t;
+}
+let cueDrawn = false;
+function drawInkCue(t) {
+  if (!inkCue.state && !cueDrawn) return; // nothing to show or clear
+  const dpr = Math.min(window.devicePixelRatio || 1, 2), X = vw(), Y = vh();
+  if (cueCv.width !== Math.round(X * dpr) || cueCv.height !== Math.round(Y * dpr)) { cueCv.width = Math.round(X * dpr); cueCv.height = Math.round(Y * dpr); }
+  const c = cuectx;
+  c.setTransform(dpr, 0, 0, dpr, 0, 0);
+  c.clearRect(0, 0, X, Y);
+  const fade = inkCue.state ? Math.max(0, 1 - Math.max(0, t - inkCue.seen - 0.3) / 0.4) : 0;
+  cueDrawn = !!inkCue.state && fade > 0;
+  if (!cueDrawn) { inkCue.state = null; return; }
+  // the middle of the mapped boxes (or of the window)
+  let cx = X / 2, cy = Y / 2, span = Math.min(X, Y);
+  const ps = mapParts.parts.filter((p) => p.quad);
+  if (ps.length && !(PREVIEW && !managed())) {
+    const xs = ps.flatMap((p) => p.quad.map((q) => q[0] * X)), ys = ps.flatMap((p) => p.quad.map((q) => q[1] * Y));
+    cx = (Math.min(...xs) + Math.max(...xs)) / 2; cy = (Math.min(...ys) + Math.max(...ys)) / 2;
+    span = Math.min(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys));
+  }
+  const R = Math.max(18, span * 0.12), lw = Math.max(2, R * 0.08);
+  c.save();
+  c.globalAlpha = fade;
+  c.fillStyle = 'rgba(0,0,0,0.75)'; // a dark disc, so it reads over whatever's on the wall
+  c.beginPath(); c.arc(cx, cy, R * 1.25, 0, Math.PI * 2); c.fill();
+  const st = inkCue.state, pink = '#ff5bd1', warm = 'rgba(255,236,210,0.95)';
+  if (st === 'done' && ghost.cv) c.drawImage(ghost.cv, cx - R * 0.75, cy - R * 0.75, R * 1.5, R * 1.5);
+  c.lineCap = 'round';
+  c.lineWidth = lw;
+  c.strokeStyle = 'rgba(255,240,220,0.18)';
+  c.beginPath(); c.arc(cx, cy, R, 0, Math.PI * 2); c.stroke();
+  const prog = st === 'loading' ? inkCue.progress : st === 'empty' ? 0 : 1;
+  c.strokeStyle = st === 'done' ? '#5fd38d' : st === 'empty' ? '#ffb547' : pink;
+  c.beginPath(); c.arc(cx, cy, R, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * prog); c.stroke();
+  if (st === 'ready') { // ripple out, like the print's "Lift"
+    const ph = ((t - inkCue.since) * 1.8) % 1;
+    c.globalAlpha = fade * (1 - ph) * 0.7; c.lineWidth = lw * 0.6;
+    c.beginPath(); c.arc(cx, cy, R * (1 + ph * 0.45), 0, Math.PI * 2); c.stroke();
+    c.globalAlpha = fade;
+  }
+  if (st === 'reading') { // a dot circling while the design is read
+    const a = (t - inkCue.since) * 6;
+    c.fillStyle = warm; c.beginPath(); c.arc(cx + Math.cos(a) * R, cy + Math.sin(a) * R, lw * 1.2, 0, Math.PI * 2); c.fill();
+  }
+  if (st !== 'done') { // the stamp's drop of ink in the middle
+    c.fillStyle = st === 'empty' ? '#ffb547' : pink;
+    c.beginPath(); c.arc(cx, cy, R * 0.28 * (st === 'loading' ? 0.6 + 0.4 * inkCue.progress : 1), 0, Math.PI * 2); c.fill();
+  }
+  const text = { loading: 'Inking…', ready: 'Remove your hand', reading: 'Reading your design…', done: 'Inked! Now stamp a box', empty: 'Nothing drawn here' }[st] || '';
+  c.fillStyle = warm;
+  c.font = `600 ${Math.max(12, Math.round(R * 0.32))}px -apple-system, BlinkMacSystemFont, sans-serif`;
+  c.textAlign = 'center'; c.textBaseline = 'top';
+  if (st === 'ready') c.globalAlpha = fade * (0.75 + 0.25 * Math.sin((t - inkCue.since) * 7));
+  c.fillText(text, cx, cy + R * 1.25 + lw * 2);
+  c.restore();
+}
 const uictx = ui.getContext('2d');
 const pieces = new Map(); // part id -> { cv, cx, tf }
 

@@ -1110,7 +1110,7 @@ renderSwatches();
 // ---------- Talking to output windows ----------
 // Bump with every change to the operator or output code: an output window still running older code
 // (opened before an update) reloads itself when it hears a newer number.
-const BUILD = 39;
+const BUILD = 40;
 function settingsMsg() {
   const s = {};
   OUTPUT_KEYS.forEach((k) => (s[k] = S[k]));
@@ -3788,6 +3788,7 @@ function stampTick(now, inkCount) {
     const rawOn = rawAt && rawAt.u > -0.05 && rawAt.u < 1.05 && rawAt.v > -0.05 && rawAt.v < 1.05;
     sendStampGhost(rawOn ? boxNear(rawAt) : null, rawOn ? rawAt : null, now);
   }
+  sendInkCue(now);
   const idleText = () => (designMode()
     ? (!S.designChosen ? 'Draw your design on one box and stamp it first: that box becomes your design box.'
       : !stampDesign ? 'Draw a stamp design in the design box, then hold the stamp on it to ink it.' : `Stamp your design anywhere inside the four boxes${sheet.count ? ` (${sheet.count} of ${roundSize()} prints)` : ''}.`)
@@ -3902,6 +3903,7 @@ function inkDesign(now) {
     unit.push(u, v);
   }
   if (unit.length / 2 < 20) {
+    stamp.inkFailAt = now; stamp.inkedAt = 0;
     stamp.badge = { box: DESIGN_ID, text: 'Nothing drawn here', progress: 1, until: now + 2500, warn: true };
     setSheetStatus('Draw your stamp design in the design box first, then hold the stamp on it.');
     return;
@@ -3922,6 +3924,7 @@ function inkDesign(now) {
   drawDesignThumb();
   sendGhostDesign();
   stampSound.inked(); // a juicy squelch of ink as the design comes up onto the stamp
+  stamp.inkedAt = now; stamp.inkFailAt = 0;
   stamp.badge = { box: DESIGN_ID, text: 'Inked', progress: 1, until: now + 2000 };
   setSheetStatus('Your stamp is inked. Now stamp it anywhere inside the four boxes.');
   sheet.justSent = now;
@@ -4021,6 +4024,25 @@ function sendStampGhost(box, at, now) {
   CH.postMessage({ type: 'stampGhost', rect: place.rect, progress, state: done ? 'done' : ready ? 'ready' : loading ? 'loading' : 'moving' });
   ghostShown = true;
 }
+// Inking happens off the wall (on the design box), so the wall shows its own cue: the ring filling while the
+// stamp is held on the design box, "Remove your hand" when it's full, then "Inked!" with the design
+let inkCueOn = false;
+function sendInkCue(now) {
+  let cue = null;
+  if (designMode()) {
+    // the design box, or any box before one is picked (the first box stamped becomes the design box)
+    const onDesign = !!stamp.box && (stamp.box === DESIGN_ID || !S.designChosen);
+    const hold = holdFor(stamp.box || DESIGN_ID);
+    if (onDesign && stamp.state === 'hover') cue = { state: 'loading', progress: Math.min(1, (now - stamp.since) / hold) };
+    else if (onDesign && stamp.state === 'pressed') cue = { state: 'ready', progress: 1 };
+    else if (onDesign && stamp.state === 'lifted') cue = { state: 'reading', progress: 1 };
+    else if (stamp.inkedAt && now - stamp.inkedAt < 2200) cue = { state: 'done', progress: 1 };
+    else if (stamp.inkFailAt && now - stamp.inkFailAt < 2500) cue = { state: 'empty', progress: 0 };
+  }
+  if (cue) { CH.postMessage({ type: 'inkCue', ...cue }); inkCueOn = true; }
+  else if (inkCueOn) { CH.postMessage({ type: 'inkCue', state: null }); inkCueOn = false; }
+}
+
 // The design, for the ghost (a lighter copy: a few thousand points is plenty)
 function sendGhostDesign() {
   if (!stampDesign) return;
