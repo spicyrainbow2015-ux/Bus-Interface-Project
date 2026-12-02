@@ -3399,6 +3399,10 @@ function placeBoxesForMe() {
 const stamp = { state: 'idle', at: null, since: 0, goneSince: 0, seen: null, box: null, liftedAt: 0, lastSeen: 0, badge: null };
 const STAMP_HOLD = 1000;  // ms the stamp stays on a square to count (the ring fills over it)
 const STAMP_SETTLE = 350; // ms it must stay put before the ring starts (moving it around doesn't start anything)
+// Inking from the design box is quicker: nothing to aim, and it still needs the lift afterwards
+const INK_HOLD = 500, INK_SETTLE = 200;
+const holdFor = (box) => (box === DESIGN_ID && designMode() ? INK_HOLD : STAMP_HOLD);
+const settleFor = (box) => (box === DESIGN_ID && designMode() ? INK_SETTLE : STAMP_SETTLE);
 const STAMP_MOVE = 0.035; // how far (of the sheet) it can drift while held; further and it starts again
 const boxName = (id) => (id === DESIGN_ID ? 'the design box' : (S.shapes.find((sh) => sh.id === id) || {}).name || 'That square');
 
@@ -3784,14 +3788,14 @@ function stampTick(now, inkCount) {
     }
     if (stamp.state === 'held') return; // printed on this hold: lift or move it to print again
     if (stamp.state === 'settle') {
-      if (now - stamp.settleSince < STAMP_SETTLE) return; // still deciding where to stamp
+      if (now - stamp.settleSince < settleFor(box)) return; // still deciding where to stamp
       stamp.state = 'hover'; stamp.hold = at; stamp.since = now;
       stampSound.startSketch(); // pencil sketching while the stamp loads
     }
-    const left = STAMP_HOLD - (now - stamp.since);
+    const hold = holdFor(box), left = hold - (now - stamp.since);
     if (left > 0) {
       const n = Math.ceil(left / 1000);
-      stamp.badge = { box, text: n > 1 ? String(n) : 'Hold', progress: 1 - left / STAMP_HOLD };
+      stamp.badge = { box, text: n > 1 ? String(n) : 'Hold', progress: 1 - left / hold };
       setSheetStatus(designMode() && !S.designChosen ? 'Inking from this box… hold it' : `Stamp on ${boxName(box)}… hold it`);
       return;
     }

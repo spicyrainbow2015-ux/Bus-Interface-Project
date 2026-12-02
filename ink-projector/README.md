@@ -155,7 +155,7 @@ yourself. **Place them for me** looks again.
    becomes the **Stamp design** box (the white outline in Input), and the other four are matched to the
    wall boxes by where they sit. It stays that way until **Find boxes again** (or **Restart camera**);
    **Pick the design box** changes it by hand.
-2. Holding the stamp on the design box for a second inks it: the drawing is read, trimmed to the drawing,
+2. Holding the stamp on the design box for half a second (quicker than printing), then lifting it, inks it: the drawing is read, trimmed to the drawing,
    and given one random colour (and a brush texture, if that's on). The preview next to the instructions
    shows the design on the stamp now.
 3. Holding the stamp anywhere inside one of the four boxes prints the design on the wall at that spot in
