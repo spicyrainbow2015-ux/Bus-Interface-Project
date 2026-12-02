@@ -3522,8 +3522,10 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
       // Star-shaped: going round from its middle, the edge reaches out in about five points
       const shape = starShaped(blobPts, sx / cnt, sy / cnt);
       // The marker's shape: a round dot, or a star. Big enough to judge and the other shape (or neither): skip
+      // (a dot only has to not be a star: in bright light only part of it may match its colour, so it can look
+      // uneven; the white handle all round, the black base and the crisp edge still have to be there)
       const wantDot = markerShape() === 'dot';
-      if (!shape || shape === (wantDot ? 'star' : 'round')) continue;
+      if (wantDot ? shape === 'star' : !shape || shape === 'round') continue;
       // About the right size for the paper: a few percent of its width
       if (paperW && (Math.max(bw, bh) < Math.max(5, paperW * 0.006) || Math.max(bw, bh) > paperW * 0.07)) continue;
       // A white ring around it: the stamp's handle
@@ -3651,7 +3653,7 @@ function stickerColor(white) {
   // tight match, strong colours a looser one)
   // a strong colour (the red dot) can be matched loosely: skin, the pink note and the orange stickers are far
   // from it, and bright light washes it out towards pink
-  const tol = Math.min(0.13, Math.max(0.016, (contrast || 0.06) * 0.55));
+  const tol = Math.min(0.17, Math.max(0.016, (contrast || 0.06) * 0.6));
   return {
     match(r, g, b) {
       const s2 = r + g + b + 1, v = Math.max(r, g, b);
