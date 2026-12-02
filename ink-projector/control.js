@@ -3513,7 +3513,8 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
     const j = pix(gx, gy), r = d[j], g = d[j + 1], b = d[j + 2], mx = Math.max(r, g, b);
     if (!white) return mx > 120 && (mx - Math.min(r, g, b)) / mx < 0.25 ? 1 : 0;
     const s2 = r + g + b + 1;
-    return mx > white[2] * 0.6 && Math.hypot(r / s2 - white[0], g / s2 - white[1]) < 0.05 ? 1 : 0;
+    // (down to under half as bright: one side of the handle is often in its own shadow)
+    return mx > white[2] * 0.42 && Math.hypot(r / s2 - white[0], g / s2 - white[1]) < 0.05 ? 1 : 0;
   };
   const minN = Math.max(4, Math.round(n * 0.00002)), maxN = Math.round(n * 0.003);
   const paperW = corners ? Math.hypot((corners[1][0] - corners[0][0]) * gw, (corners[1][1] - corners[0][1]) * gh) : 0;
@@ -3539,6 +3540,8 @@ function starIn(fd, learned, white, gx0, gy0, gx1, gy1) {
         if (y < gy1 && m[k + gw] && !lab[k + gw]) { lab[k + gw] = id; stack.push(k + gw); }
       }
       if (cnt < minN || cnt > maxN) continue;
+      const cut = x0 <= 1 || y0 <= 1 || x1 >= gw - 2 || y1 >= gh - 2;
+      if (cut) continue; // cut off by the picture's edge: can't judge it
       const bw = x1 - x0 + 1, bh = y1 - y0 + 1;
       // The star's own look (measured on the stamp): a cool pink with no orange in it (skin and nails lean
       // orange), bright (the red stickers are darker), roughly as wide as tall, and star-shaped: it fills
