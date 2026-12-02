@@ -4,7 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Ink Projector · Operator</title>
-  <link rel="stylesheet" href="operator.css?v=12">
+  <link rel="stylesheet" href="operator.css?v=13">
 </head>
 <body>
   <header class="top">
@@ -145,6 +145,22 @@
                 <p class="note">Draw your design on one box and stamp it first: that box becomes the design box (white outline in Input) and inks the stamp. Then stamp anywhere inside the other four to print it there. Stamp the design box again to re-ink. <b>Find boxes again</b> lets you choose again.</p>
               </div>
               <div class="btn-row"><button id="btnPickDesign">Pick the design box</button></div>
+              <div class="design-check">
+                <h3 class="sub">Design check</h3>
+                <div class="check-row">
+                  <figure><canvas id="checkBox" width="160" height="160"></canvas><figcaption>Design box: <b class="ink-pink">pink</b> is ink</figcaption></figure>
+                  <figure><canvas id="checkRead" width="160" height="160"></canvas><figcaption id="checkCount">What the stamp picks up</figcaption></figure>
+                </div>
+                <label class="field range">
+                  <span>Darkness threshold <output data-for="threshold"></output></span>
+                  <input type="range" data-key="threshold" min="0.12" max="0.8" step="0.01">
+                </label>
+                <label class="field range">
+                  <span>Pick up faint lines (pencil, fine pen) <output data-for="faintLines" data-pct></output></span>
+                  <input type="range" data-key="faintLines" min="0" max="1" step="0.05">
+                </label>
+                <p class="note">Live, from the camera. Lower the threshold if lines are missing; raise it if shadows or paper texture show up as ink. The grey edge is skipped (the note's curl).</p>
+              </div>
               <label class="field range">
                 <span>Prints drift and bump off their box's edges <output data-for="printDrift" data-pct></output></span>
                 <input type="range" data-key="printDrift" min="0" max="1" step="0.05">
@@ -357,6 +373,6 @@
   </main>
 
   <video id="video" playsinline muted hidden></video>
-  <script type="module" src="control.js?v=122"></script>
+  <script type="module" src="control.js?v=123"></script>
 </body>
 </html>

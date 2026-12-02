@@ -102,6 +102,8 @@ document.querySelectorAll('[data-key]').forEach((el) => {
   else el.value = S[key];
   el.addEventListener('input', () => {
     S[key] = el.type === 'checkbox' ? el.checked : el.type === 'range' ? parseFloat(el.value) : el.value;
+    // the same setting can have a control in two places (e.g. the threshold in Design check): keep them in step
+    document.querySelectorAll(`[data-key="${key}"]`).forEach((o) => { if (o !== el) { if (o.type === 'checkbox') o.checked = el.checked; else o.value = el.value; } });
     save();
     refreshOutputs();
     if (OUTPUT_KEYS.includes(key)) sendSettings();
@@ -739,6 +741,7 @@ function tick(now) {
       if (sheet && full && S.faintLines > 0) lastInkCount = addFaintLines(rect, S, inkBuf, 0.2 - 0.14 * S.faintLines); // pencil, fine pen
       if (sheet) sheetTick(now, lastInkCount); else updateCommit(lastInkCount, now);
       if (full || (busy && frameNo % 3 === 0)) drawPaperAndInk(); // keep the stamp badge moving
+      if (sheet && full && designMode()) drawDesignCheck(); // the design box as the stamp would read it
     }
   } else if (sheet) sheetTick(now, 0);
   if (frameNo % 10 === 0) updateStatus();
@@ -4059,6 +4062,52 @@ function drawDesignThumb() {
   for (let k = 0; k < d.length; k += 5) { x.fillStyle = `rgb(${d[k + 2]},${d[k + 3]},${d[k + 4]})`; x.fillRect(4 + d[k] * (W - 8), 4 + d[k + 1] * (H - 8), 1.5, 1.5); }
 }
 drawDesignThumb();
+
+// Design check: the design box straightened, with the ink found at the current threshold in pink, and
+// beside it the design as the stamp would pick it up (trimmed and centred). Uses the ink already found
+// for this frame, so it costs only the two small drawings.
+let checkImg = null;
+function drawDesignCheck() {
+  const cv = $('checkBox'), cr = $('checkRead');
+  if (!cv || cv.offsetParent === null) return; // hidden
+  const W = cv.width, H = cv.height, c = cv.getContext('2d'), r = cr.getContext('2d');
+  const m = markedQuads().find((q) => q.id === DESIGN_ID);
+  const toSheet = m && solveHomography([[0, 0], [1, 0], [1, 1], [0, 1]], m.quad.map(([x, y]) => [x * rw, y * rh]));
+  c.fillStyle = r.fillStyle = '#0c0d10'; c.fillRect(0, 0, W, H); r.fillRect(0, 0, cr.width, cr.height);
+  if (!toSheet || !inkBuf) {
+    c.fillStyle = '#5a5e68'; c.font = '12px -apple-system, sans-serif'; c.textAlign = 'center';
+    c.fillText('No design box found', W / 2, H / 2 + 4);
+    $('checkCount').textContent = 'What the stamp picks up';
+    return;
+  }
+  if (!checkImg || checkImg.width !== W) checkImg = new ImageData(W, H);
+  const o = checkImg.data, mask = inkBuf.mask, src = rect.data, unit = [];
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const u = (x + 0.5) / W, v = (y + 0.5) / H, e = toSheet[6] * u + toSheet[7] * v + 1;
+    const sx = Math.round((toSheet[0] * u + toSheet[1] * v + toSheet[2]) / e), sy = Math.round((toSheet[3] * u + toSheet[4] * v + toSheet[5]) / e);
+    const j = (y * W + x) * 4;
+    o[j + 3] = 255;
+    if (sx < 0 || sy < 0 || sx >= rw || sy >= rh) { o[j] = o[j + 1] = o[j + 2] = 20; continue; }
+    const i = sy * rw + sx, s4 = i * 4;
+    const edge = u < DESIGN_INSET || u > 1 - DESIGN_INSET || v < DESIGN_INSET || v > 1 - DESIGN_INSET;
+    if (mask[i] && !edge) { o[j] = 255; o[j + 1] = 91; o[j + 2] = 209; unit.push(u, v); }
+    else if (edge) { const g = (src[s4] + src[s4 + 1] + src[s4 + 2]) / 3 * 0.25; o[j] = o[j + 1] = o[j + 2] = g; }
+    else { o[j] = src[s4] * 0.6; o[j + 1] = src[s4 + 1] * 0.6; o[j + 2] = src[s4 + 2] * 0.6; }
+  }
+  c.putImageData(checkImg, 0, 0);
+  // What the stamp would pick up: the ink trimmed to the drawing and centred, as inking does
+  const n = unit.length / 2;
+  $('checkCount').textContent = n < 20 ? 'Nothing picked up' : `What the stamp picks up (${n} dots)`;
+  if (n < 20) return;
+  let mnu = 1, mxu = 0, mnv = 1, mxv = 0;
+  for (let k = 0; k < unit.length; k += 2) { mnu = Math.min(mnu, unit[k]); mxu = Math.max(mxu, unit[k]); mnv = Math.min(mnv, unit[k + 1]); mxv = Math.max(mxv, unit[k + 1]); }
+  const sz = Math.max(mxu - mnu, mxv - mnv, 1e-3), cu = (mnu + mxu) / 2, cvv = (mnv + mxv) / 2, RW = cr.width, pad = 8;
+  const dot = Math.max(1.5, (RW - 2 * pad) / (W * sz));
+  r.fillStyle = '#ffffff';
+  for (let k = 0; k < unit.length; k += 2) {
+    r.fillRect(pad + ((unit[k] - cu) / sz + 0.5) * (RW - 2 * pad) - dot / 2, pad + ((unit[k + 1] - cvv) / sz + 0.5) * (RW - 2 * pad) - dot / 2, dot, dot);
+  }
+}
 
 // The ink with the pencil pass too (for reading a square right now)
 function fullInk() {

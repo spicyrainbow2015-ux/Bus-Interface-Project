@@ -287,3 +287,10 @@ button.reject { background: #4a1d20; border-color: #7a2c31; }
 .design-row { display: flex; gap: 10px; align-items: flex-start; }
 #designThumb { width: 88px; height: 88px; flex: none; border-radius: 8px; background: #0c0d10; }
 .sticker-swatch.dot { clip-path: circle(45% at 50% 50%); }
+.design-check { display: flex; flex-direction: column; gap: 10px; }
+.design-check .sub { margin: 4px 0 0; }
+.check-row { display: flex; gap: 10px; }
+.check-row figure { margin: 0; flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 4px; }
+.check-row canvas { width: 100%; aspect-ratio: 1; border-radius: 8px; background: #0c0d10; }
+.check-row figcaption { font-size: 12px; color: #9aa0ab; }
+.ink-pink { color: #ff5bd1; }
